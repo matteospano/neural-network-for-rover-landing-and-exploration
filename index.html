@@ -3,132 +3,122 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NEURO-LANDER // Adaptive Telemetry Lab</title>
+  <title>ROVER TELEMETRY // Neuro-Evolution</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="lab-shell">
-    <!-- TOP TELEMETRY BAR -->
-    <header class="top-bar">
-      <div class="brand-cluster">
-        <span class="sys-tag">SYS.NEURO // v0.1</span>
-        <h1>ROVER EVOLUTION LAB</h1>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-code">LAB.01</span>
+        <h1>ROVER EVOLUTION</h1>
       </div>
 
-      <nav class="act-tabs" aria-label="Mission Acts">
-        <button class="act-tab active" data-tab="act1" id="tab-act1">
-          <span class="tab-idx">01</span>
-          <span class="tab-name">EXOPLANET DESCENT</span>
-        </button>
-        <button class="act-tab locked" data-tab="act2" id="tab-act2" disabled>
-          <span class="tab-idx">02</span>
-          <span class="tab-name" id="tab-act2-label">LOCKED // LANDING REQ.</span>
-        </button>
-      </nav>
-
-      <div class="controls-cluster">
-        <div class="speed-group" role="group" aria-label="Simulation Speed">
+      <div class="topbar-actions">
+        <div class="speed-bar" role="group" aria-label="Simulation speed">
           <button class="speed-btn active" data-speed="1">1x</button>
           <button class="speed-btn" data-speed="2">2x</button>
           <button class="speed-btn" data-speed="5">5x</button>
         </div>
 
-        <button class="token-pill ready" id="token-status" title="1 Upgrade Point available. Recharges in 15s after spending.">
-          <span class="token-dot"></span>
+        <button class="token-btn ready" id="token-btn" type="button">
+          <span class="token-indicator" id="token-indicator"></span>
           <span id="token-label">UPGRADE</span>
         </button>
 
-        <button class="reset-btn" id="reset-save-btn" title="Wipe saved neural architecture">RESET</button>
+        <button class="ghost-btn" id="reset-btn" type="button">RESET</button>
       </div>
     </header>
 
-    <!-- MAIN WORKBENCH -->
-    <main class="workbench" id="view-act1">
-      <!-- LEFT PANEL: 4-COLUMN TECH TREE + SENSOR SLOTS -->
-      <aside class="upgrade-panel">
-        <div class="panel-header">
-          <h2>NEURAL ARCHITECTURE TREE</h2>
-          <span class="panel-sub">MAX 1 UPGRADE IN BUFFER // 15S COOLDOWN</span>
+    <main class="layout">
+      <!-- LEFT COLUMN: ACT TABS + INPUT SLOTS + 4 TECH COLUMNS -->
+      <section class="left-pane">
+        <nav class="act-tablist" aria-label="Mission acts">
+          <button class="act-tab active" id="tab-act1" data-act="act1" type="button">
+            ACT 1: EXOPLANET DESCENT
+          </button>
+          <button class="act-tab locked" id="tab-act2" data-act="act2" type="button" disabled>
+            ACT 2: RESOURCE BASIN
+          </button>
+          <button class="act-tab locked" id="tab-act3" data-act="act3" type="button" disabled>
+            ACT 3: EARTH RETURN
+          </button>
+        </nav>
+
+        <div class="slots-strip">
+          <div class="slots-head">
+            <span>ACTIVE INPUT SLOTS</span>
+            <strong id="slot-counter">2 / 2</strong>
+          </div>
+          <p class="slots-note">
+            Select each active sensor directly on the input nodes of the neural graph.
+          </p>
         </div>
 
-        <!-- ACTIVE SENSOR BAY -->
-        <section class="sensor-bay">
-          <div class="bay-header">
-            <span>ACTIVE INPUT SLOTS (<span id="slot-count">2/2</span>)</span>
-            <span class="bay-hint">CLICK UNLOCKED SENSOR TO EQUIP/SWAP</span>
-          </div>
-          <div class="equipped-slots" id="equipped-slots"></div>
-          <div class="sensor-pool" id="sensor-pool"></div>
-        </section>
+        <div class="tree-columns" id="tree-columns"></div>
+      </section>
 
-        <!-- 4 THEMATIC COLUMNS -->
-        <div class="tech-columns" id="tech-columns"></div>
-      </aside>
-
-      <!-- RIGHT PANEL: SIMULATION ARENA + LIVE NEURAL GRAPH -->
-      <section class="telemetry-stage">
-        <!-- ARENA VIEWPORT -->
-        <div class="viewport-card">
-          <div class="hud-overlay">
-            <div class="hud-metric">
-              <span class="hud-label">GENERATION</span>
-              <span class="hud-val" id="hud-gen">001</span>
+      <!-- RIGHT COLUMN: ARENA + EDITABLE NEURAL GRAPH -->
+      <section class="right-pane">
+        <div class="arena-box">
+          <div class="telemetry-strip">
+            <div class="metric">
+              <span>GEN</span>
+              <strong id="m-gen">001</strong>
             </div>
-            <div class="hud-metric">
-              <span class="hud-label">ACTIVE ROVERS</span>
-              <span class="hud-val" id="hud-alive">5 / 5</span>
+            <div class="metric">
+              <span>ROVERS</span>
+              <strong id="m-alive">5/5</strong>
             </div>
-            <div class="hud-metric">
-              <span class="hud-label">WIND GUST</span>
-              <span class="hud-val" id="hud-wind">+0.00 m/s</span>
+            <div class="metric">
+              <span>WIND</span>
+              <strong id="m-wind">0.0 m/s</strong>
             </div>
-            <div class="hud-metric">
-              <span class="hud-label">BEST FITNESS</span>
-              <span class="hud-val accent" id="hud-best">0</span>
+            <div class="metric">
+              <span>BEST</span>
+              <strong id="m-best">0</strong>
             </div>
-            <div class="hud-metric">
-              <span class="hud-label">SAFE LANDINGS</span>
-              <span class="hud-val success" id="hud-landings">0</span>
+            <div class="metric">
+              <span>LANDINGS</span>
+              <strong id="m-landings">0</strong>
             </div>
           </div>
 
-          <canvas id="sim-canvas" width="960" height="400"></canvas>
+          <canvas id="arena-canvas" width="920" height="370"></canvas>
 
-          <div class="toast-banner hidden" id="mission-toast">
-            FIRST TOUCHDOWN CONFIRMED — ACT II UNLOCKED
+          <div class="notice-bar hidden" id="unlock-notice">
+            FIRST SAFE LANDING RECORDED — ACT 2 UNLOCKED
           </div>
         </div>
 
-        <!-- LIVE NEURAL NETWORK VISUALIZER -->
-        <div class="network-card">
-          <div class="panel-header">
-            <h2>LIVE SYNAPTIC TOPOLOGY (BEST AGENT)</h2>
-            <span class="panel-sub" id="net-summary">2 INPUTS → 2 HIDDEN → 3 THRUSTERS</span>
+        <div class="net-box">
+          <div class="net-header">
+            <span>NEURAL NETWORK // INPUT SELECTORS &amp; WEIGHTS</span>
+            <span id="net-topology">2 IN · 2 HIDDEN · 3 OUT</span>
           </div>
-          <canvas id="net-canvas" width="960" height="230"></canvas>
+
+          <div class="net-body">
+            <div class="input-selectors" id="input-selectors"></div>
+            <canvas id="net-canvas" width="660" height="240"></canvas>
+          </div>
         </div>
       </section>
     </main>
 
-    <!-- ACT II PLACEHOLDER VIEW -->
-    <main class="act2-empty hidden" id="view-act2">
-      <div class="empty-frame">
-        <span class="sys-tag">ACT II // SURFACE RECONNAISSANCE</span>
-        <h2>RESOURCE BASIN & HAZARD NAVIGATION</h2>
-        <p>
-          Touchdown on Exoplanet Kepler-442c achieved. Your unlocked neural nodes, sensor slots,
-          and radar modules carry over to this sector.
+    <!-- ACT 2 & ACT 3 PLACEHOLDER PANELS WHEN SELECTED -->
+    <section class="act-placeholder hidden" id="act-placeholder">
+      <div class="placeholder-card">
+        <span class="brand-code" id="ph-code">ACT 2</span>
+        <h2 id="ph-title">RESOURCE BASIN</h2>
+        <p id="ph-desc">
+          Shared brain nodes and unlocked slots carry over. Dedicated act hazards and sensors will
+          populate here in the next iteration.
         </p>
-        <div class="empty-grid-preview">
-          <div class="preview-box">10-ROVER SWARM ARENA</div>
-          <div class="preview-box">SINKHOLE &amp; RIDGE AVOIDANCE</div>
-          <div class="preview-box">0 / 10 RESOURCES COLLECTED</div>
-        </div>
-        <button class="back-btn" id="back-to-act1">RETURN TO ACT I TELEMETRY</button>
+        <button class="ghost-btn" id="back-act1-btn" type="button">BACK TO ACT 1</button>
       </div>
-    </main>
+    </section>
   </div>
 
-  <script src="app.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
