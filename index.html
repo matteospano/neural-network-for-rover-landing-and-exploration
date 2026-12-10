@@ -7,118 +7,109 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div class="page">
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-code">LAB.01</span>
+      <div class="title-block">
+        <span class="tag">UNIT 04 // DESCENT LAB</span>
         <h1>ROVER EVOLUTION</h1>
       </div>
 
-      <div class="topbar-actions">
-        <div class="speed-bar" role="group" aria-label="Simulation speed">
-          <button class="speed-btn active" data-speed="1">1x</button>
-          <button class="speed-btn" data-speed="2">2x</button>
-          <button class="speed-btn" data-speed="5">5x</button>
+      <div class="actions">
+        <div class="speed-box" role="group" aria-label="Simulation speed">
+          <button class="speed-btn active" data-speed="1" type="button">1x</button>
+          <button class="speed-btn" data-speed="2" type="button">2x</button>
+          <button class="speed-btn" data-speed="5" type="button">5x</button>
         </div>
 
-        <button class="token-btn ready" id="token-btn" type="button">
-          <span class="token-indicator" id="token-indicator"></span>
+        <button class="token-box ready" id="token-btn" type="button">
+          <span class="pip" id="token-pip"></span>
           <span id="token-label">UPGRADE</span>
         </button>
 
-        <button class="ghost-btn" id="reset-btn" type="button">RESET</button>
+        <button class="btn-plain" id="reset-btn" type="button">RESET</button>
       </div>
     </header>
 
-    <main class="layout">
-      <!-- LEFT COLUMN: ACT TABS + INPUT SLOTS + 4 TECH COLUMNS -->
-      <section class="left-pane">
-        <nav class="act-tablist" aria-label="Mission acts">
-          <button class="act-tab active" id="tab-act1" data-act="act1" type="button">
+    <main class="main-grid">
+      <section class="col-left">
+        <nav class="act-bar" aria-label="Mission acts">
+          <button class="act-btn active" id="tab-act1" data-act="act1" type="button">
             ACT 1: EXOPLANET DESCENT
           </button>
-          <button class="act-tab locked" id="tab-act2" data-act="act2" type="button" disabled>
+          <button class="act-btn locked" id="tab-act2" data-act="act2" type="button" disabled>
             ACT 2: RESOURCE BASIN
           </button>
-          <button class="act-tab locked" id="tab-act3" data-act="act3" type="button" disabled>
+          <button class="act-btn locked" id="tab-act3" data-act="act3" type="button" disabled>
             ACT 3: EARTH RETURN
           </button>
         </nav>
 
-        <div class="slots-strip">
-          <div class="slots-head">
-            <span>ACTIVE INPUT SLOTS</span>
-            <strong id="slot-counter">2 / 2</strong>
-          </div>
-          <p class="slots-note">
-            Select each active sensor directly on the input nodes of the neural graph.
-          </p>
+        <div class="slot-bar">
+          <span>ACTIVE INPUT SLOTS</span>
+          <strong id="slot-counter">2 / 8</strong>
         </div>
 
-        <div class="tree-columns" id="tree-columns"></div>
+        <div class="tree-grid" id="tree-grid"></div>
       </section>
 
-      <!-- RIGHT COLUMN: ARENA + EDITABLE NEURAL GRAPH -->
-      <section class="right-pane">
-        <div class="arena-box">
-          <div class="telemetry-strip">
-            <div class="metric">
+      <section class="col-right">
+        <div class="stage-panel">
+          <div class="readouts">
+            <div class="readout">
               <span>GEN</span>
               <strong id="m-gen">001</strong>
             </div>
-            <div class="metric">
+            <div class="readout">
               <span>ROVERS</span>
               <strong id="m-alive">5/5</strong>
             </div>
-            <div class="metric">
+            <div class="readout">
               <span>WIND</span>
               <strong id="m-wind">0.0 m/s</strong>
             </div>
-            <div class="metric">
+            <div class="readout">
               <span>BEST</span>
               <strong id="m-best">0</strong>
             </div>
-            <div class="metric">
+            <div class="readout">
               <span>LANDINGS</span>
               <strong id="m-landings">0</strong>
             </div>
           </div>
 
-          <canvas id="arena-canvas" width="920" height="370"></canvas>
+          <canvas id="arena-canvas" width="920" height="360"></canvas>
 
-          <div class="notice-bar hidden" id="unlock-notice">
-            FIRST SAFE LANDING RECORDED — ACT 2 UNLOCKED
+          <div class="banner hidden" id="unlock-banner">
+            FIRST SAFE LANDING CONFIRMED — ACT 2 UNLOCKED
           </div>
         </div>
 
-        <div class="net-box">
-          <div class="net-header">
-            <span>NEURAL NETWORK // INPUT SELECTORS &amp; WEIGHTS</span>
-            <span id="net-topology">2 IN · 2 HIDDEN · 3 OUT</span>
+        <div class="net-panel">
+          <div class="net-top">
+            <span>NEURAL GRAPH // INPUT ROUTING &amp; SYNAPSES</span>
+            <span id="net-arch">2 IN · 2 H1 · 0 H2 · 3 OUT</span>
           </div>
 
-          <div class="net-body">
-            <div class="input-selectors" id="input-selectors"></div>
-            <canvas id="net-canvas" width="660" height="240"></canvas>
+          <div class="net-content">
+            <div class="routing-list" id="routing-list"></div>
+            <canvas id="net-canvas" width="680" height="280"></canvas>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- ACT 2 & ACT 3 PLACEHOLDER PANELS WHEN SELECTED -->
-    <section class="act-placeholder hidden" id="act-placeholder">
-      <div class="placeholder-card">
-        <span class="brand-code" id="ph-code">ACT 2</span>
-        <h2 id="ph-title">RESOURCE BASIN</h2>
-        <p id="ph-desc">
-          Shared brain nodes and unlocked slots carry over. Dedicated act hazards and sensors will
-          populate here in the next iteration.
+    <section class="act-stage hidden" id="act-stage">
+      <div class="act-card">
+        <span class="tag" id="stage-code">ACT 2</span>
+        <h2 id="stage-title">RESOURCE BASIN</h2>
+        <p id="stage-copy">
+          Shared neural capacity and unlocked input slots carry over to this sector.
         </p>
-        <button class="ghost-btn" id="back-act1-btn" type="button">BACK TO ACT 1</button>
+        <button class="btn-plain" id="return-act1-btn" type="button">BACK TO ACT 1</button>
       </div>
     </section>
   </div>
 
-  <script src="script.js"></script>
+  <script src="style.js"></script>
 </body>
 </html>
