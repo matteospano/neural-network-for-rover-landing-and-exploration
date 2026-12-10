@@ -1,1095 +1,1050 @@
 (() => {
-  const STORAGE_KEY = "neuro_lander_save_v1";
-  const COOLDOWN_SECONDS = 15;
+  const SAVE_KEY = "rover_evo_save_v3";
+  const COOLDOWN_SEC = 15;
   const ROVER_COUNT = 5;
+  const MAX_SLOTS = 8;
+  const OUT_COUNT = 3;
 
-  // --- SENSOR DEFINITIONS ---
-  const SENSORS = {
-    alt_vy: {
-      id: "alt_vy",
-      label: "ALT & V-VEL",
-      short: "ALT/VY",
-      desc: "Ground clearance & vertical descent rate",
-      unlockedByDefault: true,
+  // All 8 single inputs for Act 1
+  const INPUTS = {
+    altitude: {
+      label: "ALTITUDE",
+      read: (r, g) => Math.min(1, Math.max(0, (g.y - (r.y + 12)) / 260)),
     },
-    tilt_gyro: {
-      id: "tilt_gyro",
-      label: "TILT & GYRO",
-      short: "TILT",
-      desc: "Hull pitch angle & angular velocity",
-      unlockedByDefault: true,
+    v_velocity: {
+      label: "V-VELOCITY",
+      read: (r) => Math.max(-1, Math.min(1, r.vy / 4.0)),
     },
-    wind_drift: {
-      id: "wind_drift",
-      label: "WIND & DRIFT",
-      short: "WIND/VX",
-      desc: "Horizontal drift & ambient wind speed",
-      unlockedByDefault: false,
+    tilt_angle: {
+      label: "TILT ANGLE",
+      read: (r) => Math.max(-1, Math.min(1, r.angle / 1.1)),
     },
-    slope_scanner: {
-      id: "slope_scanner",
-      label: "SLOPE RADAR",
-      short: "SLOPE",
-      desc: "Terrain angle directly beneath landing legs",
-      unlockedByDefault: false,
+    gyro_rate: {
+      label: "GYRO RATE",
+      read: (r) => Math.max(-1, Math.min(1, r.angVel / 0.09)),
     },
-    lidar_array: {
-      id: "lidar_array",
-      label: "ACT II: LIDAR",
-      short: "LIDAR",
-      desc: "360° obstacle & sinkhole distance array",
-      unlockedByDefault: false,
+    wind_speed: {
+      label: "WIND SPEED",
+      read: (_r, _g, wind) => Math.max(-1, Math.min(1, wind * 18)),
     },
-    loop_memory: {
-      id: "loop_memory",
-      label: "ACT II: PATH MEM",
-      short: "MEM-XY",
-      desc: "Detects repetitive circular paths in arena",
-      unlockedByDefault: false,
+    h_drift: {
+      label: "H-DRIFT",
+      read: (r) => Math.max(-1, Math.min(1, r.vx / 2.6)),
+    },
+    slope_angle: {
+      label: "SLOPE ANGLE",
+      read: (_r, g) => Math.max(-1, Math.min(1, g.slope / 0.7)),
+    },
+    ground_prox: {
+      label: "GROUND PROX",
+      read: (r, g) => {
+        const alt = Math.max(0, g.y - (r.y + 12));
+        return alt < 75 ? 1 - alt / 75 : 0;
+      },
     },
   };
 
-  // --- 4 THEMATIC TECH COLUMNS (SEQUENTIAL PER COLUMN) ---
-  const TECH_COLUMNS = [
+  // Expanded BRAIN column (up to 8 slots, 6 H1 nodes, 4 H2 nodes) + 3 Act 1 columns
+  const COLUMNS = [
     {
-      id: "brain",
-      title: "NEURAL CORE",
-      nodes: [
-        {
-          id: "hidden_3",
-          name: "+1 Hidden Node",
-          desc: "Expands hidden layer to 3 neurons.",
-          tier: 1,
-        },
-        {
-          id: "slot_3",
-          name: "+1 Sensor Slot",
-          desc: "Equip 3 simultaneous input sensors.",
-          tier: 2,
-        },
-        {
-          id: "hidden_4",
-          name: "+1 Hidden Node",
-          desc: "Expands hidden layer to 4 neurons.",
-          tier: 3,
-        },
-        {
-          id: "slot_4",
-          name: "+1 Sensor Slot",
-          desc: "Equip 4 simultaneous input sensors.",
-          tier: 4,
-        },
+      title: "BRAIN",
+      items: [
+        { id: "slot_3", name: "+1 Input Slot", desc: "3 input slots." },
+        { id: "h1_3", name: "+1 Layer-1 Node", desc: "3 nodes in layer 1." },
+        { id: "slot_4", name: "+1 Input Slot", desc: "4 input slots." },
+        { id: "h1_4", name: "+1 Layer-1 Node", desc: "4 nodes in layer 1." },
+        { id: "h2_2", name: "+2 Layer-2 Nodes", desc: "Adds hidden layer 2." },
+        { id: "slot_6", name: "+2 Input Slots", desc: "6 input slots." },
+        { id: "h1_6", name: "+2 Layer-1 Nodes", desc: "6 nodes in layer 1." },
+        { id: "slot_8_h2_4", name: "8 Slots & +2 L2", desc: "All 8 slots & 4 L2 nodes." },
       ],
     },
     {
-      id: "sensors",
-      title: "TELEMETRY",
-      nodes: [
-        {
-          id: "unlock_wind",
-          name: "Wind & Drift Sensor",
-          desc: "Unlocks horizontal velocity & wind input.",
-          tier: 1,
-          unlocksSensor: "wind_drift",
-        },
-        {
-          id: "unlock_slope",
-          name: "Terrain Slope Radar",
-          desc: "Reads ground angle under the rover.",
-          tier: 2,
-          unlocksSensor: "slope_scanner",
-        },
-        {
-          id: "unlock_lidar",
-          name: "360° Hazard Lidar",
-          desc: "Act II: Detects sinkholes & ridges.",
-          tier: 3,
-          act2Preview: true,
-          unlocksSensor: "lidar_array",
-        },
+      title: "SENSORS",
+      items: [
+        { id: "sen_wind", name: "Wind & Drift", desc: "Unlocks WIND & H-DRIFT." },
+        { id: "sen_slope", name: "Slope & Prox", desc: "Unlocks SLOPE & PROX." },
       ],
     },
     {
-      id: "thrusters",
-      title: "PROPULSION",
-      nodes: [
-        {
-          id: "attitude_rcs",
-          name: "RCS Attitude Jets",
-          desc: "Enables left/right rotational thrusters.",
-          tier: 1,
-        },
-        {
-          id: "adaptive_legs",
-          name: "Articulated Legs",
-          desc: "Adapts leg suspension to sloped terrain.",
-          tier: 2,
-        },
-        {
-          id: "precision_throttle",
-          name: "Micro-Throttle",
-          desc: "Smoother thrust modulation near ground.",
-          tier: 3,
-        },
+      title: "THRUSTERS",
+      items: [
+        { id: "rcs_jets", name: "RCS Jets", desc: "Left & right rotation." },
+        { id: "leg_flex", name: "Flex Legs", desc: "Slope & impact cushion." },
+        { id: "fine_thrust", name: "Fine Throttle", desc: "Gradual main thruster." },
       ],
     },
     {
-      id: "act2_suite",
-      title: "RECON & LOGIC",
-      nodes: [
-        {
-          id: "soft_fitness",
-          name: "Touchdown Shaping",
-          desc: "Rewards gentle descent & upright posture.",
-          tier: 1,
-        },
-        {
-          id: "unlock_loop",
-          name: "Anti-Loop Memory",
-          desc: "Act II: Penalizes circling in dead zones.",
-          tier: 2,
-          act2Preview: true,
-          unlocksSensor: "loop_memory",
-        },
-        {
-          id: "cargo_mag",
-          name: "Resource Harvester",
-          desc: "Act II: Expands sample pickup radius.",
-          tier: 3,
-          act2Preview: true,
-        },
+      title: "REWARD",
+      items: [
+        { id: "soft_touch", name: "Soft Touch", desc: "Rewards low impact vy." },
+        { id: "level_hull", name: "Level Hull", desc: "Rewards upright hull." },
+        { id: "fuel_save", name: "Fuel Margin", desc: "Bonus for saved fuel." },
       ],
     },
   ];
 
-  // --- PERSISTENT STATE ---
   const defaultState = () => ({
-    tokenAvailable: true,
-    cooldownRemaining: 0,
-    unlockedNodes: [],
-    equippedSensors: ["alt_vy", "tilt_gyro"],
-    generation: 1,
-    bestFitness: 0,
-    successfulLandings: 0,
+    tokenReady: true,
+    cooldown: 0,
+    unlocked: [],
     act2Unlocked: false,
-    bestGenome: null,
+    act3Unlocked: false,
+    slots: ["altitude", "tilt_angle"],
+    gen: 1,
+    best: 0,
+    landings: 0,
+    // w1: [h1][MAX_SLOTS], b1: [h1]
+    // w2: [h2][h1], b2: [h2]  (if h2 === 0, direct h1 -> out)
+    // w3: [out][h2 or h1], b3: [out]
+    weights: null,
   });
 
   let state = loadState();
-  let activeTab = "act1";
-  let simSpeed = 1;
+  let currentAct = "act1";
+  let speed = 1;
 
   function loadState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
-      return { ...defaultState(), ...parsed };
+      return { ...defaultState(), ...JSON.parse(raw) };
     } catch {
       return defaultState();
     }
   }
 
   function saveState() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
   }
 
-  // --- ARCHITECTURE HELPERS ---
-  function getMaxSensorSlots() {
-    let slots = 2;
-    if (state.unlockedNodes.includes("slot_3")) slots++;
-    if (state.unlockedNodes.includes("slot_4")) slots++;
-    return slots;
+  function getSlotCount() {
+    let n = 2;
+    if (state.unlocked.includes("slot_3")) n = 3;
+    if (state.unlocked.includes("slot_4")) n = 4;
+    if (state.unlocked.includes("slot_6")) n = 6;
+    if (state.unlocked.includes("slot_8_h2_4")) n = 8;
+    return n;
   }
 
-  function getHiddenSize() {
-    let h = 2;
-    if (state.unlockedNodes.includes("hidden_3")) h++;
-    if (state.unlockedNodes.includes("hidden_4")) h++;
-    return h;
+  function getH1Count() {
+    let n = 2;
+    if (state.unlocked.includes("h1_3")) n = 3;
+    if (state.unlocked.includes("h1_4")) n = 4;
+    if (state.unlocked.includes("h1_6")) n = 6;
+    return n;
   }
 
-  function getInputDim() {
-    // Each sensor feeds 2 normalized values
-    return state.equippedSensors.length * 2;
+  function getH2Count() {
+    let n = 0;
+    if (state.unlocked.includes("h2_2")) n = 2;
+    if (state.unlocked.includes("slot_8_h2_4")) n = 4;
+    return n;
   }
 
-  function isSensorUnlocked(sensorId) {
-    if (SENSORS[sensorId]?.unlockedByDefault) return true;
-    for (const col of TECH_COLUMNS) {
-      for (const n of col.nodes) {
-        if (n.unlocksSensor === sensorId && state.unlockedNodes.includes(n.id)) {
-          return true;
+  function getUnlockedInputIds() {
+    // All 8 inputs are available to pick once unlocked, with base 4 always ready
+    const ids = ["altitude", "v_velocity", "tilt_angle", "gyro_rate"];
+    if (state.unlocked.includes("sen_wind")) ids.push("wind_speed", "h_drift");
+    if (state.unlocked.includes("sen_slope")) ids.push("slope_angle", "ground_prox");
+    return ids;
+  }
+
+  function syncSlots() {
+    const count = getSlotCount();
+    const avail = getUnlockedInputIds();
+    while (state.slots.length < count) {
+      const next = avail.find((id) => !state.slots.includes(id));
+      state.slots.push(next || avail[0]);
+    }
+    if (state.slots.length > count) {
+      state.slots = state.slots.slice(0, count);
+    }
+  }
+
+  function ensureWeights() {
+    const h1 = getH1Count();
+    const h2 = getH2Count();
+    const prevH2 = state.weights?.h2Count ?? 0;
+
+    let w = state.weights || {
+      h1Count: h1,
+      h2Count: h2,
+      w1: [],
+      b1: [],
+      w2: [],
+      b2: [],
+      w3: [],
+      b3: [],
+    };
+
+    // Layer 1 weights: [h1][MAX_SLOTS]
+    for (let i = 0; i < h1; i++) {
+      if (!w.w1[i]) w.w1[i] = [];
+      for (let s = 0; s < MAX_SLOTS; s++) {
+        if (typeof w.w1[i][s] !== "number") {
+          // Slight negative/neutral bias so initial net doesn't blindly max thrust
+          w.w1[i][s] = (Math.random() - 0.5) * 0.4;
         }
       }
+      w.w1[i].length = MAX_SLOTS;
+      if (typeof w.b1[i] !== "number") w.b1[i] = -0.15;
     }
-    return false;
-  }
+    w.w1.length = h1;
+    w.b1.length = h1;
 
-  // --- NEURAL NETWORK (DYNAMIC TOPOLOGY WITH WEIGHT PRESERVATION) ---
-  function createGenome(inSize, hiddenSize, outSize = 3, base = null) {
-    const w1 = [];
-    const b1 = [];
-    const w2 = [];
-    const b2 = [];
-
-    for (let h = 0; h < hiddenSize; h++) {
-      const row = [];
-      for (let i = 0; i < inSize; i++) {
-        const inherited = base?.w1?.[h]?.[i];
-        row.push(inherited !== undefined ? inherited : 0.5 + (Math.random() - 0.5) * 0.4);
-      }
-      w1.push(row);
-      const inhB1 = base?.b1?.[h];
-      b1.push(inhB1 !== undefined ? inhB1 : (Math.random() - 0.5) * 0.2);
+    // If layer 2 count changed, rebuild downstream connections cleanly while keeping L1
+    if (prevH2 !== h2) {
+      w.w2 = [];
+      w.b2 = [];
+      w.w3 = [];
+      w.b3 = [];
     }
 
-    for (let o = 0; o < outSize; o++) {
-      const row = [];
-      for (let h = 0; h < hiddenSize; h++) {
-        const inherited = base?.w2?.[o]?.[h];
-        row.push(inherited !== undefined ? inherited : 0.5 + (Math.random() - 0.5) * 0.4);
-      }
-      w2.push(row);
-      const inhB2 = base?.b2?.[o];
-      b2.push(inhB2 !== undefined ? inhB2 : (Math.random() - 0.5) * 0.2);
-    }
-
-    return { inSize, hiddenSize, outSize, w1, b1, w2, b2 };
-  }
-
-  function mutateGenome(genome, rate = 0.35, strength = 0.28) {
-    const clone = createGenome(genome.inSize, genome.hiddenSize, genome.outSize, genome);
-    for (let h = 0; h < clone.hiddenSize; h++) {
-      for (let i = 0; i < clone.inSize; i++) {
-        if (Math.random() < rate) {
-          clone.w1[h][i] += (Math.random() * 2 - 1) * strength;
+    if (h2 > 0) {
+      for (let j = 0; j < h2; j++) {
+        if (!w.w2[j]) w.w2[j] = [];
+        for (let i = 0; i < h1; i++) {
+          if (typeof w.w2[j][i] !== "number") w.w2[j][i] = (Math.random() - 0.5) * 0.4;
         }
+        w.w2[j].length = h1;
+        if (typeof w.b2[j] !== "number") w.b2[j] = -0.1;
       }
-      if (Math.random() < rate) {
-        clone.b1[h] += (Math.random() * 2 - 1) * strength;
-      }
-    }
-    for (let o = 0; o < clone.outSize; o++) {
-      for (let h = 0; h < clone.hiddenSize; h++) {
-        if (Math.random() < rate) {
-          clone.w2[o][h] += (Math.random() * 2 - 1) * strength;
+      w.w2.length = h2;
+      w.b2.length = h2;
+
+      for (let o = 0; o < OUT_COUNT; o++) {
+        if (!w.w3[o]) w.w3[o] = [];
+        for (let j = 0; j < h2; j++) {
+          if (typeof w.w3[o][j] !== "number") {
+            w.w3[o][j] = o === 0 ? -0.25 : (Math.random() - 0.5) * 0.3;
+          }
         }
+        w.w3[o].length = h2;
+        if (typeof w.b3[o] !== "number") w.b3[o] = o === 0 ? -0.35 : -0.2;
       }
-      if (Math.random() < rate) {
-        clone.b2[o] += (Math.random() * 2 - 1) * strength;
+      w.w3.length = OUT_COUNT;
+      w.b3.length = OUT_COUNT;
+    } else {
+      w.w2 = [];
+      w.b2 = [];
+      for (let o = 0; o < OUT_COUNT; o++) {
+        if (!w.w3[o]) w.w3[o] = [];
+        for (let i = 0; i < h1; i++) {
+          if (typeof w.w3[o][i] !== "number") {
+            w.w3[o][i] = o === 0 ? -0.25 : (Math.random() - 0.5) * 0.3;
+          }
+        }
+        w.w3[o].length = h1;
+        if (typeof w.b3[o] !== "number") w.b3[o] = o === 0 ? -0.35 : -0.2;
       }
+      w.w3.length = OUT_COUNT;
+      w.b3.length = OUT_COUNT;
     }
-    return clone;
+
+    w.h1Count = h1;
+    w.h2Count = h2;
+    state.weights = w;
+    return w;
   }
 
-  function forwardPass(genome, inputs) {
-    const hidden = new Array(genome.hiddenSize).fill(0);
-    for (let h = 0; h < genome.hiddenSize; h++) {
-      let sum = genome.b1[h];
-      for (let i = 0; i < genome.inSize; i++) {
-        sum += (inputs[i] || 0) * genome.w1[h][i];
-      }
-      hidden[h] = Math.tanh(sum);
+  function resetSlotWeights(slotIdx) {
+    const w = ensureWeights();
+    for (let i = 0; i < w.w1.length; i++) {
+      w.w1[i][slotIdx] = 0;
     }
-
-    const outputs = new Array(genome.outSize).fill(0);
-    for (let o = 0; o < genome.outSize; o++) {
-      let sum = genome.b2[o];
-      for (let h = 0; h < genome.hiddenSize; h++) {
-        sum += hidden[h] * genome.w2[o][h];
-      }
-      outputs[o] = 1 / (1 + Math.exp(-sum)); // sigmoid [0..1]
-    }
-    return { inputs, hidden, outputs };
   }
 
-  // --- CONTINUOUS EXOPLANET TERRAIN ---
-  const simCanvas = document.getElementById("sim-canvas");
-  const simCtx = simCanvas.getContext("2d");
+  function cloneWeights(src) {
+    return {
+      h1Count: src.h1Count,
+      h2Count: src.h2Count,
+      w1: src.w1.map((r) => [...r]),
+      b1: [...src.b1],
+      w2: src.w2.map((r) => [...r]),
+      b2: [...src.b2],
+      w3: src.w3.map((r) => [...r]),
+      b3: [...src.b3],
+    };
+  }
+
+  function mutateWeights(src, rate = 0.35, amp = 0.25) {
+    const m = cloneWeights(src);
+    const activeSlots = getSlotCount();
+    for (const row of m.w1) {
+      for (let s = 0; s < activeSlots; s++) {
+        if (Math.random() < rate) row[s] += (Math.random() * 2 - 1) * amp;
+      }
+    }
+    for (let i = 0; i < m.b1.length; i++) {
+      if (Math.random() < rate) m.b1[i] += (Math.random() * 2 - 1) * amp;
+    }
+    for (const row of m.w2) {
+      for (let i = 0; i < row.length; i++) {
+        if (Math.random() < rate) row[i] += (Math.random() * 2 - 1) * amp;
+      }
+    }
+    for (let j = 0; j < m.b2.length; j++) {
+      if (Math.random() < rate) m.b2[j] += (Math.random() * 2 - 1) * amp;
+    }
+    for (const row of m.w3) {
+      for (let k = 0; k < row.length; k++) {
+        if (Math.random() < rate) row[k] += (Math.random() * 2 - 1) * amp;
+      }
+    }
+    for (let o = 0; o < m.b3.length; o++) {
+      if (Math.random() < rate) m.b3[o] += (Math.random() * 2 - 1) * amp;
+    }
+    return m;
+  }
+
+  function evalNet(w, slotInputs) {
+    const padded = new Array(MAX_SLOTS).fill(0);
+    for (let s = 0; s < slotInputs.length && s < MAX_SLOTS; s++) {
+      padded[s] = slotInputs[s];
+    }
+
+    const h1 = w.w1.map((row, i) => {
+      let acc = w.b1[i] || 0;
+      for (let s = 0; s < MAX_SLOTS; s++) acc += padded[s] * (row[s] || 0);
+      return Math.tanh(acc);
+    });
+
+    let prevLayer = h1;
+    let h2 = [];
+    if (w.h2Count > 0) {
+      h2 = w.w2.map((row, j) => {
+        let acc = w.b2[j] || 0;
+        for (let i = 0; i < h1.length; i++) acc += h1[i] * (row[i] || 0);
+        return Math.tanh(acc);
+      });
+      prevLayer = h2;
+    }
+
+    const outputs = w.w3.map((row, o) => {
+      let acc = w.b3[o] || 0;
+      for (let k = 0; k < prevLayer.length; k++) acc += prevLayer[k] * (row[k] || 0);
+      return 1 / (1 + Math.exp(-acc));
+    });
+
+    return { inputs: slotInputs, h1, h2, outputs };
+  }
+
+  // --- SIMULATION ---
+  const arenaCanvas = document.getElementById("arena-canvas");
+  const arenaCtx = arenaCanvas.getContext("2d");
   const netCanvas = document.getElementById("net-canvas");
   const netCtx = netCanvas.getContext("2d");
 
-  const W = simCanvas.width;
-  const H = simCanvas.height;
-  let terrainPoints = [];
-  let windCurrent = 0.04;
-  let windPhase = 0;
-  let dustParticles = [];
-
-  function generateTerrain() {
-    terrainPoints = [];
-    const segments = 48;
-    const step = W / segments;
-    let y = H - 72;
-    for (let i = 0; i <= segments; i++) {
-      const x = i * step;
-      // Gentle rolling exoplanet terrain (always landable with soft velocity)
-      const wave =
-        Math.sin(i * 0.35) * 22 +
-        Math.cos(i * 0.17) * 18 +
-        Math.sin(i * 0.72) * 7;
-      terrainPoints.push({ x, y: Math.min(H - 28, Math.max(H - 135, y + wave)) });
-    }
-  }
-
-  function getTerrainAt(x) {
-    const clampedX = Math.max(0, Math.min(W - 0.01, x));
-    const step = W / (terrainPoints.length - 1);
-    const idx = Math.floor(clampedX / step);
-    const p1 = terrainPoints[idx];
-    const p2 = terrainPoints[Math.min(terrainPoints.length - 1, idx + 1)];
-    const t = (clampedX - p1.x) / (p2.x - p1.x || 1);
-    const y = p1.y + (p2.y - p1.y) * t;
-    const slope = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-    return { y, slope };
-  }
-
-  function initDust() {
-    dustParticles = Array.from({ length: 36 }, () => ({
-      x: Math.random() * W,
-      y: 40 + Math.random() * (H - 80),
-      size: 1 + Math.random() * 2,
-      speed: 0.4 + Math.random() * 0.9,
-    }));
-  }
-
-  // --- 5 SIMULTANEOUS ROVERS ---
+  const AW = arenaCanvas.width;
+  const AH = arenaCanvas.height;
+  let terrain = [];
+  let wind = 0.02;
+  let windT = 0;
   let rovers = [];
-  let bestActivationSnapshot = null;
+  let bestTrace = null;
 
-  function spawnGeneration() {
-    const inSize = getInputDim();
-    const hiddenSize = getHiddenSize();
-
-    // Adapt stored best genome to any newly unlocked nodes/slots
-    if (state.bestGenome) {
-      state.bestGenome = createGenome(inSize, hiddenSize, 3, state.bestGenome);
+  function buildTerrain() {
+    terrain = [];
+    const segs = 46;
+    const step = AW / segs;
+    for (let i = 0; i <= segs; i++) {
+      const x = i * step;
+      const wave =
+        Math.sin(i * 0.34) * 20 +
+        Math.cos(i * 0.16) * 16 +
+        Math.sin(i * 0.7) * 6;
+      terrain.push({ x, y: Math.min(AH - 24, Math.max(AH - 120, AH - 66 + wave)) });
     }
+  }
 
+  function sampleTerrain(x) {
+    const cx = Math.max(0, Math.min(AW - 0.01, x));
+    const step = AW / (terrain.length - 1);
+    const idx = Math.floor(cx / step);
+    const p1 = terrain[idx];
+    const p2 = terrain[Math.min(terrain.length - 1, idx + 1)];
+    const t = (cx - p1.x) / (p2.x - p1.x || 1);
+    return {
+      y: p1.y + (p2.y - p1.y) * t,
+      slope: Math.atan2(p2.y - p1.y, p2.x - p1.x),
+    };
+  }
+
+  function spawnGen() {
+    syncSlots();
+    const base = ensureWeights();
     rovers = [];
-    const sectorWidth = W / ROVER_COUNT;
+    const sector = AW / ROVER_COUNT;
 
     for (let i = 0; i < ROVER_COUNT; i++) {
-      let genome;
-      if (i === 0 && state.bestGenome) {
-        genome = createGenome(inSize, hiddenSize, 3, state.bestGenome); // Elitism
-      } else if (state.bestGenome) {
-        genome = mutateGenome(state.bestGenome, 0.4, 0.32);
-      } else {
-        genome = createGenome(inSize, hiddenSize, 3, null);
-      }
-
-      const spawnX = sectorWidth * (i + 0.5);
+      const startX = sector * (i + 0.5);
+      const startY = 54;
       rovers.push({
         id: i,
-        x: spawnX,
-        y: 52,
-        vx: (Math.random() - 0.5) * 0.25,
-        vy: 0.2,
-        angle: (Math.random() - 0.5) * 0.14,
+        startY,
+        x: startX,
+        y: startY,
+        vx: (Math.random() - 0.5) * 0.2,
+        vy: 0.25,
+        angle: (Math.random() - 0.5) * 0.12,
         angVel: 0,
         fuel: 100,
         alive: true,
         landed: false,
         crashed: false,
-        legAdaptAngle: 0,
-        fitness: 0,
+        climbedAboveStart: false,
+        footAngle: 0,
+        fitness: 1,
         ticks: 0,
-        thrusters: { main: false, left: false, right: false },
-        genome,
-        lastNet: null,
+        thrust: { main: false, left: false, right: false },
+        weights: i === 0 ? cloneWeights(base) : mutateWeights(base, 0.35, 0.25),
+        trace: null,
         sparks: [],
       });
     }
   }
 
-  function buildSensorInputs(rover) {
-    const ground = getTerrainAt(rover.x);
-    const altitude = Math.max(0, ground.y - (rover.y + 12));
-    const vec = [];
-
-    for (const sId of state.equippedSensors) {
-      if (sId === "alt_vy") {
-        vec.push(Math.min(1, altitude / 280));
-        vec.push(Math.max(-1, Math.min(1, rover.vy / 4.5)));
-      } else if (sId === "tilt_gyro") {
-        vec.push(Math.max(-1, Math.min(1, rover.angle / 1.2)));
-        vec.push(Math.max(-1, Math.min(1, rover.angVel / 0.12)));
-      } else if (sId === "wind_drift") {
-        vec.push(Math.max(-1, Math.min(1, rover.vx / 3.0)));
-        vec.push(Math.max(-1, Math.min(1, windCurrent * 8)));
-      } else if (sId === "slope_scanner") {
-        vec.push(Math.max(-1, Math.min(1, ground.slope / 0.8)));
-        vec.push(altitude < 80 ? 1 : 0);
-      } else {
-        vec.push(0);
-        vec.push(0);
-      }
-    }
-    return vec;
+  function readInputs(r) {
+    const g = sampleTerrain(r.x);
+    return state.slots.map((id) => (INPUTS[id] ? INPUTS[id].read(r, g, wind) : 0));
   }
 
-  function stepSimulation() {
-    windPhase += 0.012;
-    windCurrent = Math.sin(windPhase) * 0.032 + Math.cos(windPhase * 0.43) * 0.015;
+  function stepSim() {
+    windT += 0.01;
+    wind = Math.sin(windT) * 0.025 + Math.cos(windT * 0.45) * 0.012;
 
-    const hasRCS = state.unlockedNodes.includes("attitude_rcs");
-    const hasArticulatedLegs = state.unlockedNodes.includes("adaptive_legs");
-    const hasMicroThrottle = state.unlockedNodes.includes("precision_throttle");
-    const hasSoftFitness = state.unlockedNodes.includes("soft_fitness");
+    const hasRcs = state.unlocked.includes("rcs_jets");
+    const hasFlexLegs = state.unlocked.includes("leg_flex");
+    const hasFineThrust = state.unlocked.includes("fine_thrust");
+    const hasSoftTouch = state.unlocked.includes("soft_touch");
+    const hasLevelHull = state.unlocked.includes("level_hull");
+    const hasFuelSave = state.unlocked.includes("fuel_save");
 
-    let activeCount = 0;
+    let aliveCount = 0;
 
     for (const r of rovers) {
-      // Update explosion/thrust particles even after landing
-      r.sparks = r.sparks.filter((p) => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.life -= 1;
-        return p.life > 0;
+      r.sparks = r.sparks.filter((s) => {
+        s.x += s.vx;
+        s.y += s.vy;
+        s.life -= 1;
+        return s.life > 0;
       });
 
       if (!r.alive) continue;
-      activeCount++;
+      aliveCount++;
       r.ticks++;
 
-      const inputs = buildSensorInputs(r);
-      const net = forwardPass(r.genome, inputs);
-      r.lastNet = net;
+      const trace = evalNet(r.weights, readInputs(r));
+      r.trace = trace;
 
-      const mainOut = net.outputs[0];
-      const leftOut = net.outputs[1];
-      const rightOut = net.outputs[2];
+      const mainAct = trace.outputs[0];
+      const leftAct = trace.outputs[1];
+      const rightAct = trace.outputs[2];
 
-      const mainThrust = mainOut > 0.52 && r.fuel > 0;
-      const leftThrust = hasRCS && leftOut > 0.56 && r.fuel > 0;
-      const rightThrust = hasRCS && rightOut > 0.56 && r.fuel > 0;
+      const mainOn = mainAct > 0.54 && r.fuel > 0;
+      const leftOn = hasRcs && leftAct > 0.56 && r.fuel > 0;
+      const rightOn = hasRcs && rightAct > 0.56 && r.fuel > 0;
 
-      r.thrusters = { main: mainThrust, left: leftThrust, right: rightThrust };
+      r.thrust = { main: mainOn, left: leftOn, right: rightOn };
 
-      // Gravity + subtle exoplanet wind
-      const gravity = 0.038;
-      r.vy += gravity;
-      r.vx += windCurrent * 0.18;
+      r.vy += 0.04;
+      r.vx += wind * 0.16;
 
-      if (mainThrust) {
-        const power = hasMicroThrottle ? 0.055 + mainOut * 0.042 : 0.088;
-        r.vy -= Math.cos(r.angle) * power;
-        r.vx += Math.sin(r.angle) * power;
+      if (mainOn) {
+        const force = hasFineThrust ? 0.045 + mainAct * 0.036 : 0.075;
+        r.vy -= Math.cos(r.angle) * force;
+        r.vx += Math.sin(r.angle) * force;
         r.fuel = Math.max(0, r.fuel - 0.18);
-
-        if (Math.random() < 0.7) {
+        if (Math.random() < 0.65) {
           r.sparks.push({
-            x: r.x - Math.sin(r.angle) * 11,
-            y: r.y + Math.cos(r.angle) * 11,
-            vx: -Math.sin(r.angle) * 2.2 + (Math.random() - 0.5) * 0.8,
-            vy: Math.cos(r.angle) * 2.2 + Math.random() * 1.1,
-            life: 12,
-            color: "#f59e0b",
+            x: r.x,
+            y: r.y + 10,
+            vx: (Math.random() - 0.5) * 1.4,
+            vy: 2 + Math.random(),
+            life: 10,
+            color: "#cf783c",
           });
         }
       }
 
-      if (leftThrust) {
-        r.angVel += 0.0042;
-        r.fuel = Math.max(0, r.fuel - 0.06);
+      if (leftOn) {
+        r.angVel += 0.004;
+        r.fuel = Math.max(0, r.fuel - 0.05);
       }
-      if (rightThrust) {
-        r.angVel -= 0.0042;
-        r.fuel = Math.max(0, r.fuel - 0.06);
+      if (rightOn) {
+        r.angVel -= 0.004;
+        r.fuel = Math.max(0, r.fuel - 0.05);
       }
 
-      // Passive gyro damping (gentle stabilization)
       r.angVel *= 0.965;
       r.vx *= 0.992;
-
-      r.x += r.vx;
+      r.x = Math.max(16, Math.min(AW - 16, r.x + r.vx));
       r.y += r.vy;
       r.angle += r.angVel;
 
-      // Wrap or clamp horizontally within screen
-      if (r.x < 18) {
-        r.x = 18;
-        r.vx *= -0.3;
-      } else if (r.x > W - 18) {
-        r.x = W - 18;
-        r.vx *= -0.3;
+      // Track if rover climbed above its initial altitude (smaller y = higher on canvas)
+      if (r.y < r.startY - 6) {
+        r.climbedAboveStart = true;
       }
 
-      // Out of upper bounds or timeout
-      if (r.y < 8 || r.ticks > 900) {
+      // Ceiling hit or timeout -> penalize heavily
+      if (r.y <= 10 || r.ticks > 750) {
         r.alive = false;
         r.crashed = true;
-        r.fitness = Math.max(1, r.fitness - 40);
+        r.fitness = 1;
         continue;
       }
 
-      // Ground contact check
-      const ground = getTerrainAt(r.x);
-      if (r.y + 12 >= ground.y) {
-        r.y = ground.y - 12;
+      const g = sampleTerrain(r.x);
+      if (r.y + 12 >= g.y) {
+        r.y = g.y - 12;
         r.alive = false;
 
-        // Sloped terrain is ALWAYS landable if vertical speed is soft & legs/hull match slope
-        const maxSafeVy = hasArticulatedLegs ? 1.85 : 1.45;
-        const slopeMismatch = Math.abs(r.angle - ground.slope);
-        const maxMismatch = hasArticulatedLegs ? 0.65 : 0.42;
+        // Final altitude higher than initial altitude -> very low score
+        if (r.y <= r.startY || r.climbedAboveStart) {
+          r.crashed = true;
+          r.fitness = 1;
+          continue;
+        }
 
-        const softEnough = r.vy <= maxSafeVy;
-        const alignedEnough = slopeMismatch <= maxMismatch;
+        const maxVy = hasFlexLegs ? 1.9 : 1.5;
+        const alignDiff = Math.abs(r.angle - g.slope);
+        const maxAlign = hasFlexLegs ? 0.72 : 0.45;
 
-        if (softEnough && alignedEnough) {
+        if (r.vy <= maxVy && alignDiff <= maxAlign) {
           r.landed = true;
-          r.legAdaptAngle = ground.slope;
-          const speedBonus = (maxSafeVy - r.vy) * 140;
-          const fuelBonus = r.fuel * 1.2;
-          r.fitness = Math.round(500 + speedBonus + fuelBonus);
-          handleSuccessfulLanding();
+          r.footAngle = g.slope;
+          const touchBonus = hasSoftTouch ? (maxVy - r.vy) * 160 : (maxVy - r.vy) * 90;
+          const fuelBonus = hasFuelSave ? r.fuel * 1.4 : r.fuel * 0.6;
+          r.fitness = Math.round(500 + touchBonus + fuelBonus);
+          onSafeLanding();
         } else {
           r.crashed = true;
-          const closeness = Math.max(0, 260 - r.vy * 65 - slopeMismatch * 90);
-          r.fitness = Math.round(closeness + (hasSoftFitness ? 35 : 0));
-          for (let k = 0; k < 16; k++) {
+          const descentProgress = Math.max(0, r.y - r.startY);
+          r.fitness = Math.round(
+            Math.max(2, descentProgress * 0.8 + Math.max(0, 140 - r.vy * 55 - alignDiff * 70))
+          );
+          for (let k = 0; k < 14; k++) {
             r.sparks.push({
               x: r.x,
               y: r.y,
-              vx: (Math.random() - 0.5) * 4.5,
-              vy: -Math.random() * 3.8,
-              life: 24,
-              color: "#ef4444",
+              vx: (Math.random() - 0.5) * 4,
+              vy: -Math.random() * 3.2,
+              life: 20,
+              color: "#b84a39",
             });
           }
         }
       } else {
-        // Continuous shaping score while descending
-        const distScore = Math.max(0, 180 - Math.abs(ground.y - r.y) * 0.45);
-        const uprightBonus = hasSoftFitness ? Math.max(0, 45 - Math.abs(r.angle) * 50) : 0;
-        r.fitness = Math.round(distScore + uprightBonus);
+        // Reward descending toward ground; penalize hovering/climbing
+        const descended = r.y - r.startY;
+        if (descended <= 0 || r.climbedAboveStart) {
+          r.fitness = 1;
+        } else {
+          const levelBonus = hasLevelHull ? Math.max(0, 35 - Math.abs(r.angle) * 45) : 0;
+          r.fitness = Math.round(descended * 0.65 + levelBonus);
+        }
       }
     }
 
-    // Track best active rover for live neural graph
-    const sorted = [...rovers].sort((a, b) => b.fitness - a.fitness);
-    if (sorted[0]?.lastNet) {
-      bestActivationSnapshot = sorted[0].lastNet;
-    }
+    const ranked = [...rovers].sort((a, b) => b.fitness - a.fitness);
+    if (ranked[0]?.trace) bestTrace = ranked[0].trace;
 
-    document.getElementById("hud-alive").textContent = `${activeCount} / ${ROVER_COUNT}`;
-    document.getElementById("hud-wind").textContent = `${windCurrent >= 0 ? "+" : ""}${(
-      windCurrent * 100
-    ).toFixed(1)} m/s`;
+    document.getElementById("m-alive").textContent = `${aliveCount}/${ROVER_COUNT}`;
+    document.getElementById("m-wind").textContent = `${(wind * 100).toFixed(1)} m/s`;
 
-    // End of generation -> evolve next 5 rovers
-    if (activeCount === 0) {
-      const winner = sorted[0];
-      if (winner && winner.fitness >= state.bestFitness) {
-        state.bestFitness = winner.fitness;
-        state.bestGenome = winner.genome;
-      } else if (winner && !state.bestGenome) {
-        state.bestGenome = winner.genome;
+    if (aliveCount === 0) {
+      const top = ranked[0];
+      if (top && top.fitness > 1) {
+        if (top.fitness >= state.best) {
+          state.best = top.fitness;
+          state.weights = cloneWeights(top.weights);
+        } else if (!state.weights) {
+          state.weights = cloneWeights(top.weights);
+        }
       }
-      state.generation += 1;
+      state.gen += 1;
       saveState();
-      updateHUD();
-      spawnGeneration();
+      updateMetrics();
+      spawnGen();
     }
   }
 
-  function handleSuccessfulLanding() {
-    state.successfulLandings += 1;
+  function onSafeLanding() {
+    state.landings += 1;
     if (!state.act2Unlocked) {
       state.act2Unlocked = true;
-      const toast = document.getElementById("mission-toast");
-      toast.classList.remove("hidden");
-      setTimeout(() => toast.classList.add("hidden"), 4500);
+      const b = document.getElementById("unlock-banner");
+      b.classList.remove("hidden");
+      setTimeout(() => b.classList.add("hidden"), 4500);
     }
     saveState();
-    updateHUD();
-    renderTabs();
+    updateMetrics();
+    renderActTabs();
   }
 
   // --- RENDER ARENA ---
   function renderArena() {
-    simCtx.clearRect(0, 0, W, H);
+    arenaCtx.clearRect(0, 0, AW, AH);
 
-    // Subtle elevation grid lines
-    simCtx.strokeStyle = "rgba(60, 78, 100, 0.18)";
-    simCtx.lineWidth = 1;
-    for (let y = 60; y < H; y += 60) {
-      simCtx.beginPath();
-      simCtx.moveTo(0, y);
-      simCtx.lineTo(W, y);
-      simCtx.stroke();
+    arenaCtx.strokeStyle = "rgba(86, 77, 66, 0.22)";
+    arenaCtx.lineWidth = 1;
+    for (let y = 60; y < AH; y += 60) {
+      arenaCtx.beginPath();
+      arenaCtx.moveTo(0, y);
+      arenaCtx.lineTo(AW, y);
+      arenaCtx.stroke();
     }
 
-    // Wind dust particles
-    simCtx.fillStyle = "rgba(245, 158, 11, 0.35)";
-    for (const p of dustParticles) {
-      p.x += windCurrent * 28 * p.speed + 0.25;
-      if (p.x > W) p.x = 0;
-      if (p.x < 0) p.x = W;
-      simCtx.fillRect(p.x, p.y, p.size * 2, p.size);
-    }
+    arenaCtx.beginPath();
+    arenaCtx.moveTo(0, AH);
+    for (const p of terrain) arenaCtx.lineTo(p.x, p.y);
+    arenaCtx.lineTo(AW, AH);
+    arenaCtx.closePath();
+    arenaCtx.fillStyle = "#241e18";
+    arenaCtx.fill();
 
-    // Exoplanet terrain polygon
-    simCtx.beginPath();
-    simCtx.moveTo(0, H);
-    for (const pt of terrainPoints) {
-      simCtx.lineTo(pt.x, pt.y);
-    }
-    simCtx.lineTo(W, H);
-    simCtx.closePath();
-
-    const grad = simCtx.createLinearGradient(0, H - 140, 0, H);
-    grad.addColorStop(0, "#2b2118");
-    grad.addColorStop(1, "#13100d");
-    simCtx.fillStyle = grad;
-    simCtx.fill();
-
-    // Crisp terrain ridge line
-    simCtx.beginPath();
-    terrainPoints.forEach((pt, idx) => {
-      if (idx === 0) simCtx.moveTo(pt.x, pt.y);
-      else simCtx.lineTo(pt.x, pt.y);
+    arenaCtx.beginPath();
+    terrain.forEach((p, idx) => {
+      if (idx === 0) arenaCtx.moveTo(p.x, p.y);
+      else arenaCtx.lineTo(p.x, p.y);
     });
-    simCtx.strokeStyle = "#d97706";
-    simCtx.lineWidth = 2;
-    simCtx.stroke();
+    arenaCtx.strokeStyle = "#cf783c";
+    arenaCtx.lineWidth = 2;
+    arenaCtx.stroke();
 
-    // Draw 5 Rovers
     for (const r of rovers) {
-      // Sparks
       for (const s of r.sparks) {
-        simCtx.fillStyle = s.color;
-        simCtx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
+        arenaCtx.fillStyle = s.color;
+        arenaCtx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
       }
-
       if (r.crashed) continue;
 
-      simCtx.save();
-      simCtx.translate(r.x, r.y);
+      arenaCtx.save();
+      arenaCtx.translate(r.x, r.y);
 
-      // Articulated landing legs (adapt to ground angle upon touchdown)
-      const legAngle = r.landed ? r.legAdaptAngle : r.angle;
-      simCtx.save();
-      simCtx.rotate(legAngle);
-      simCtx.strokeStyle = r.landed ? "#10b981" : "#94a3b8";
-      simCtx.lineWidth = 2;
-      simCtx.beginPath();
-      simCtx.moveTo(-7, 5);
-      simCtx.lineTo(-12, 12);
-      simCtx.moveTo(7, 5);
-      simCtx.lineTo(12, 12);
-      simCtx.stroke();
-      simCtx.restore();
+      arenaCtx.save();
+      arenaCtx.rotate(r.landed ? r.footAngle : r.angle);
+      arenaCtx.strokeStyle = r.landed ? "#7c8e50" : "#9e9382";
+      arenaCtx.lineWidth = 2;
+      arenaCtx.beginPath();
+      arenaCtx.moveTo(-6, 5);
+      arenaCtx.lineTo(-11, 12);
+      arenaCtx.moveTo(6, 5);
+      arenaCtx.lineTo(11, 12);
+      arenaCtx.stroke();
+      arenaCtx.restore();
 
-      // Rover hull
-      simCtx.rotate(r.angle);
-      simCtx.fillStyle = r.landed ? "#10b981" : r.id === 0 ? "#22d3ee" : "#e2e8f0";
-      simCtx.fillRect(-8, -6, 16, 11);
+      arenaCtx.rotate(r.angle);
+      arenaCtx.fillStyle = r.landed ? "#7c8e50" : r.id === 0 ? "#cf783c" : "#e7dec8";
+      arenaCtx.fillRect(-8, -5, 16, 10);
 
-      // Sensor dome
-      simCtx.fillStyle = "#0b0e12";
-      simCtx.fillRect(-4, -3, 8, 4);
-
-      // Thruster flame
-      if (r.thrusters.main && r.alive) {
-        simCtx.fillStyle = "#f59e0b";
-        simCtx.beginPath();
-        simCtx.moveTo(-4, 6);
-        simCtx.lineTo(4, 6);
-        simCtx.lineTo(0, 14 + Math.random() * 6);
-        simCtx.closePath();
-        simCtx.fill();
+      if (r.thrust.main && r.alive) {
+        arenaCtx.fillStyle = "#cf783c";
+        arenaCtx.beginPath();
+        arenaCtx.moveTo(-4, 5);
+        arenaCtx.lineTo(4, 5);
+        arenaCtx.lineTo(0, 12 + Math.random() * 5);
+        arenaCtx.closePath();
+        arenaCtx.fill();
       }
+      arenaCtx.restore();
 
-      simCtx.restore();
-
-      // Rover status badge above hull
-      simCtx.font = "10px monospace";
-      simCtx.textAlign = "center";
-      simCtx.fillStyle = r.landed ? "#10b981" : "#8b9bb0";
-      simCtx.fillText(r.landed ? "SAFE" : `R${r.id + 1}`, r.x, r.y - 15);
+      arenaCtx.font = "10px monospace";
+      arenaCtx.textAlign = "center";
+      arenaCtx.fillStyle = r.landed ? "#7c8e50" : "#9e9382";
+      arenaCtx.fillText(r.landed ? "OK" : `R${r.id + 1}`, r.x, r.y - 13);
     }
   }
 
-  // --- RENDER LIVE NEURAL NETWORK ---
+  // --- RENDER NEURAL NETWORK (SUPPORTS 1 OR 2 HIDDEN LAYERS) ---
   function renderNetwork() {
     const nw = netCanvas.width;
     const nh = netCanvas.height;
     netCtx.clearRect(0, 0, nw, nh);
 
-    const genome = state.bestGenome || rovers[0]?.genome;
-    if (!genome) return;
+    const w = ensureWeights();
+    const inCount = state.slots.length;
+    const h1Count = w.h1Count;
+    const h2Count = w.h2Count;
 
-    const snap = bestActivationSnapshot;
-    const inCount = genome.inSize;
-    const hidCount = genome.hiddenSize;
-    const outCount = genome.outSize;
+    const xCols = h2Count > 0 ? [70, nw * 0.36, nw * 0.64, nw - 125] : [75, nw * 0.5, nw - 125];
+    const yRows = (count) =>
+      Array.from({ length: count }, (_, idx) => ((idx + 1) / (count + 1)) * nh);
 
-    const colX = [170, nw * 0.5, nw - 170];
-    const getPositions = (count) =>
-      Array.from({ length: count }, (_, i) => ({
-        y: (nh / (count + 1)) * (i + 1),
-      }));
+    const inY = yRows(inCount);
+    const h1Y = yRows(h1Count);
+    const h2Y = h2Count > 0 ? yRows(h2Count) : [];
+    const outY = yRows(OUT_COUNT);
 
-    const inNodes = getPositions(inCount);
-    const hidNodes = getPositions(hidCount);
-    const outNodes = getPositions(outCount);
-
-    // Input -> Hidden weights
-    for (let h = 0; h < hidCount; h++) {
-      for (let i = 0; i < inCount; i++) {
-        const w = genome.w1[h][i];
+    // Input -> H1
+    for (let i = 0; i < h1Count; i++) {
+      for (let s = 0; s < inCount; s++) {
+        const val = w.w1[i]?.[s] ?? 0;
         netCtx.strokeStyle =
-          w >= 0 ? `rgba(34, 211, 238, ${Math.min(0.85, Math.abs(w) * 0.65)})` : `rgba(239, 68, 68, ${Math.min(0.85, Math.abs(w) * 0.65)})`;
-        netCtx.lineWidth = Math.max(1, Math.min(3.5, Math.abs(w) * 2.2));
+          val >= 0
+            ? `rgba(207, 120, 60, ${Math.min(0.8, Math.abs(val) * 0.6)})`
+            : `rgba(184, 74, 57, ${Math.min(0.8, Math.abs(val) * 0.6)})`;
+        netCtx.lineWidth = Math.max(1, Math.min(2.8, Math.abs(val) * 2));
         netCtx.beginPath();
-        netCtx.moveTo(colX[0], inNodes[i].y);
-        netCtx.lineTo(colX[1], hidNodes[h].y);
+        netCtx.moveTo(xCols[0], inY[s]);
+        netCtx.lineTo(xCols[1], h1Y[i]);
         netCtx.stroke();
       }
     }
 
-    // Hidden -> Output weights
-    for (let o = 0; o < outCount; o++) {
-      for (let h = 0; h < hidCount; h++) {
-        const w = genome.w2[o][h];
-        netCtx.strokeStyle =
-          w >= 0 ? `rgba(16, 185, 129, ${Math.min(0.9, Math.abs(w) * 0.7)})` : `rgba(239, 68, 68, ${Math.min(0.9, Math.abs(w) * 0.7)})`;
-        netCtx.lineWidth = Math.max(1, Math.min(3.5, Math.abs(w) * 2.2));
-        netCtx.beginPath();
-        netCtx.moveTo(colX[1], hidNodes[h].y);
-        netCtx.lineTo(colX[2], outNodes[o].y);
-        netCtx.stroke();
+    if (h2Count > 0) {
+      // H1 -> H2
+      for (let j = 0; j < h2Count; j++) {
+        for (let i = 0; i < h1Count; i++) {
+          const val = w.w2[j]?.[i] ?? 0;
+          netCtx.strokeStyle =
+            val >= 0
+              ? `rgba(231, 222, 200, ${Math.min(0.65, Math.abs(val) * 0.55)})`
+              : `rgba(184, 74, 57, ${Math.min(0.75, Math.abs(val) * 0.6)})`;
+          netCtx.lineWidth = Math.max(1, Math.min(2.6, Math.abs(val) * 2));
+          netCtx.beginPath();
+          netCtx.moveTo(xCols[1], h1Y[i]);
+          netCtx.lineTo(xCols[2], h2Y[j]);
+          netCtx.stroke();
+        }
+      }
+      // H2 -> Out
+      for (let o = 0; o < OUT_COUNT; o++) {
+        for (let j = 0; j < h2Count; j++) {
+          const val = w.w3[o]?.[j] ?? 0;
+          netCtx.strokeStyle =
+            val >= 0
+              ? `rgba(124, 142, 80, ${Math.min(0.85, Math.abs(val) * 0.65)})`
+              : `rgba(184, 74, 57, ${Math.min(0.85, Math.abs(val) * 0.65)})`;
+          netCtx.lineWidth = Math.max(1, Math.min(2.8, Math.abs(val) * 2));
+          netCtx.beginPath();
+          netCtx.moveTo(xCols[2], h2Y[j]);
+          netCtx.lineTo(xCols[3], outY[o]);
+          netCtx.stroke();
+        }
+      }
+    } else {
+      // H1 -> Out directly
+      for (let o = 0; o < OUT_COUNT; o++) {
+        for (let i = 0; i < h1Count; i++) {
+          const val = w.w3[o]?.[i] ?? 0;
+          netCtx.strokeStyle =
+            val >= 0
+              ? `rgba(124, 142, 80, ${Math.min(0.85, Math.abs(val) * 0.65)})`
+              : `rgba(184, 74, 57, ${Math.min(0.85, Math.abs(val) * 0.65)})`;
+          netCtx.lineWidth = Math.max(1, Math.min(2.8, Math.abs(val) * 2));
+          netCtx.beginPath();
+          netCtx.moveTo(xCols[1], h1Y[i]);
+          netCtx.lineTo(xCols[2], outY[o]);
+          netCtx.stroke();
+        }
       }
     }
 
-    // Input labels & nodes
-    const inputLabels = [];
-    for (const sId of state.equippedSensors) {
-      const short = SENSORS[sId]?.short || sId;
-      inputLabels.push(`${short}.A`, `${short}.B`);
-    }
+    const outColX = h2Count > 0 ? xCols[3] : xCols[2];
 
-    netCtx.font = "11px monospace";
-    inNodes.forEach((pos, idx) => {
-      const val = snap?.inputs?.[idx] ?? 0;
-      netCtx.fillStyle = "#11161d";
-      netCtx.strokeStyle = "#22d3ee";
-      netCtx.lineWidth = 2;
+    netCtx.font = "10px monospace";
+    inY.forEach((y, s) => {
+      const v = bestTrace?.inputs?.[s] ?? 0;
+      netCtx.fillStyle = "#1d1a16";
+      netCtx.strokeStyle = "#cf783c";
+      netCtx.lineWidth = 1.5;
       netCtx.beginPath();
-      netCtx.arc(colX[0], pos.y, 9, 0, Math.PI * 2);
+      netCtx.arc(xCols[0], y, 6.5, 0, Math.PI * 2);
       netCtx.fill();
       netCtx.stroke();
 
-      netCtx.fillStyle = "#8b9bb0";
-      netCtx.textAlign = "right";
-      netCtx.fillText(`${inputLabels[idx] || "IN"} (${val.toFixed(2)})`, colX[0] - 16, pos.y + 4);
-    });
-
-    // Hidden nodes
-    hidNodes.forEach((pos, idx) => {
-      const act = snap?.hidden?.[idx] ?? 0;
-      netCtx.fillStyle = act > 0 ? "rgba(34, 211, 238, 0.35)" : "#11161d";
-      netCtx.strokeStyle = "#e6edf5";
-      netCtx.lineWidth = 2;
-      netCtx.beginPath();
-      netCtx.arc(colX[1], pos.y, 11, 0, Math.PI * 2);
-      netCtx.fill();
-      netCtx.stroke();
-    });
-
-    // Output nodes
-    const outLabels = ["MAIN THRUST", "RCS LEFT", "RCS RIGHT"];
-    outNodes.forEach((pos, idx) => {
-      const act = snap?.outputs?.[idx] ?? 0;
-      const firing = act > 0.52;
-      netCtx.fillStyle = firing ? "#f59e0b" : "#11161d";
-      netCtx.strokeStyle = firing ? "#f59e0b" : "#556477";
-      netCtx.lineWidth = 2;
-      netCtx.beginPath();
-      netCtx.arc(colX[2], pos.y, 11, 0, Math.PI * 2);
-      netCtx.fill();
-      netCtx.stroke();
-
-      netCtx.fillStyle = firing ? "#f59e0b" : "#8b9bb0";
+      netCtx.fillStyle = "#9e9382";
       netCtx.textAlign = "left";
-      netCtx.fillText(`${outLabels[idx]} [${(act * 100).toFixed(0)}%]`, colX[2] + 18, pos.y + 4);
+      netCtx.fillText(v.toFixed(2), xCols[0] + 10, y + 3);
+    });
+
+    h1Y.forEach((y, i) => {
+      const act = bestTrace?.h1?.[i] ?? 0;
+      netCtx.fillStyle = act > 0 ? "rgba(207, 120, 60, 0.35)" : "#1d1a16";
+      netCtx.strokeStyle = "#e7dec8";
+      netCtx.lineWidth = 1.5;
+      netCtx.beginPath();
+      netCtx.arc(xCols[1], y, 7, 0, Math.PI * 2);
+      netCtx.fill();
+      netCtx.stroke();
+    });
+
+    if (h2Count > 0) {
+      h2Y.forEach((y, j) => {
+        const act = bestTrace?.h2?.[j] ?? 0;
+        netCtx.fillStyle = act > 0 ? "rgba(124, 142, 80, 0.35)" : "#1d1a16";
+        netCtx.strokeStyle = "#e7dec8";
+        netCtx.lineWidth = 1.5;
+        netCtx.beginPath();
+        netCtx.arc(xCols[2], y, 7, 0, Math.PI * 2);
+        netCtx.fill();
+        netCtx.stroke();
+      });
+    }
+
+    const outLabels = ["MAIN", "LEFT", "RIGHT"];
+    outY.forEach((y, o) => {
+      const act = bestTrace?.outputs?.[o] ?? 0;
+      const firing = act > 0.54;
+      netCtx.fillStyle = firing ? "#cf783c" : "#1d1a16";
+      netCtx.strokeStyle = firing ? "#cf783c" : "#696054";
+      netCtx.lineWidth = 1.5;
+      netCtx.beginPath();
+      netCtx.arc(outColX, y, 7.5, 0, Math.PI * 2);
+      netCtx.fill();
+      netCtx.stroke();
+
+      netCtx.fillStyle = firing ? "#e7dec8" : "#9e9382";
+      netCtx.textAlign = "left";
+      netCtx.fillText(`${outLabels[o]} (${(act * 100).toFixed(0)}%)`, outColX + 12, y + 3);
     });
 
     document.getElementById(
-      "net-summary"
-    ).textContent = `${inCount} INPUTS → ${hidCount} HIDDEN → ${outCount} THRUSTERS`;
+      "net-arch"
+    ).textContent = `${inCount} IN · ${h1Count} H1 · ${h2Count} H2 · ${OUT_COUNT} OUT`;
   }
 
-  // --- UI RENDERING: TECH TREE, SENSOR BAY & TOKEN ---
-  function renderTechTree() {
-    const container = document.getElementById("tech-columns");
-    container.innerHTML = "";
+  // --- UI RENDERERS ---
+  function renderRouting() {
+    syncSlots();
+    const activeCount = getSlotCount();
+    const unlockedIds = getUnlockedInputIds();
+    document.getElementById("slot-counter").textContent = `${activeCount} / ${MAX_SLOTS}`;
 
-    for (const col of TECH_COLUMNS) {
+    const list = document.getElementById("routing-list");
+    list.innerHTML = "";
+
+    for (let s = 0; s < MAX_SLOTS; s++) {
+      const sel = document.createElement("select");
+      sel.className = "routing-select";
+
+      if (s < activeCount) {
+        const currentId = state.slots[s];
+        const usedElsewhere = new Set(state.slots.filter((_id, idx) => idx !== s));
+
+        unlockedIds.forEach((id) => {
+          if (id !== currentId && usedElsewhere.has(id)) return;
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = INPUTS[id].label;
+          if (id === currentId) opt.selected = true;
+          sel.appendChild(opt);
+        });
+
+        sel.addEventListener("change", () => {
+          state.slots[s] = sel.value;
+          resetSlotWeights(s);
+          saveState();
+          spawnGen();
+        });
+      } else {
+        const opt = document.createElement("option");
+        opt.textContent = "LOCKED SLOT";
+        sel.appendChild(opt);
+        sel.disabled = true;
+      }
+
+      list.appendChild(sel);
+    }
+  }
+
+  function renderTree() {
+    const grid = document.getElementById("tree-grid");
+    grid.innerHTML = "";
+
+    for (const col of COLUMNS) {
       const colEl = document.createElement("div");
-      colEl.className = "tech-col";
+      colEl.className = "tree-col";
 
       const titleEl = document.createElement("div");
-      titleEl.className = "col-title";
+      titleEl.className = "tree-col-title";
       titleEl.textContent = col.title;
       colEl.appendChild(titleEl);
 
-      col.nodes.forEach((node, index) => {
-        const isUnlocked = state.unlockedNodes.includes(node.id);
-        const prevNode = index > 0 ? col.nodes[index - 1] : null;
-        const prevUnlocked = !prevNode || state.unlockedNodes.includes(prevNode.id);
-        const isAvailable = !isUnlocked && prevUnlocked;
+      col.items.forEach((item, idx) => {
+        const done = state.unlocked.includes(item.id);
+        const prevDone = idx === 0 || state.unlocked.includes(col.items[idx - 1].id);
+        const ready = !done && prevDone;
 
         const card = document.createElement("div");
-        card.className = "node-card";
-        if (node.act2Preview) card.classList.add("act2-node");
+        card.className = "upg-card";
+        if (done) card.classList.add("done");
+        else if (ready) {
+          card.classList.add("ready");
+          if (state.tokenReady) card.classList.add("can-buy");
+        } else card.classList.add("locked");
 
-        if (isUnlocked) {
-          card.classList.add("unlocked");
-        } else if (isAvailable) {
-          card.classList.add("available");
-          if (state.tokenAvailable) card.classList.add("can-afford");
-        } else {
-          card.classList.add("locked");
-        }
-
-        const statusText = isUnlocked
+        const status = done
           ? "ACTIVE"
-          : isAvailable
-          ? state.tokenAvailable
+          : ready
+          ? state.tokenReady
             ? "UPGRADE"
-            : `${Math.ceil(state.cooldownRemaining)}s`
-          : `TIER ${node.tier}`;
+            : `${Math.ceil(state.cooldown)}s`
+          : `T${idx + 1}`;
 
         card.innerHTML = `
-          <div class="node-tag">
-            <span>T${node.tier}</span>
-            <span>${statusText}</span>
+          <div class="upg-head">
+            <span>#${idx + 1}</span>
+            <span>${status}</span>
           </div>
-          <div class="node-name">${node.name}</div>
-          <div class="node-desc">${node.desc}</div>
+          <div class="upg-name">${item.name}</div>
+          <div class="upg-desc">${item.desc}</div>
         `;
 
-        if (isAvailable && state.tokenAvailable) {
-          card.addEventListener("click", () => purchaseNode(node));
+        if (ready && state.tokenReady) {
+          card.addEventListener("click", () => buyUpgrade(item.id));
         }
-
         colEl.appendChild(card);
       });
 
-      container.appendChild(colEl);
+      grid.appendChild(colEl);
     }
   }
 
-  function renderSensorBay() {
-    const maxSlots = getMaxSensorSlots();
-    document.getElementById("slot-count").textContent = `${state.equippedSensors.length}/${maxSlots}`;
+  function buyUpgrade(id) {
+    if (!state.tokenReady || state.unlocked.includes(id)) return;
+    state.unlocked.push(id);
+    state.tokenReady = false;
+    state.cooldown = COOLDOWN_SEC;
 
-    const slotsEl = document.getElementById("equipped-slots");
-    slotsEl.innerHTML = "";
-
-    for (let i = 0; i < maxSlots; i++) {
-      const sId = state.equippedSensors[i];
-      const chip = document.createElement("button");
-      if (sId) {
-        chip.className = "slot-chip";
-        chip.textContent = `SLOT ${i + 1}: ${SENSORS[sId].label}`;
-        chip.title = "Click to unequip sensor";
-        chip.addEventListener("click", () => toggleSensor(sId));
-      } else {
-        chip.className = "slot-chip empty";
-        chip.textContent = `SLOT ${i + 1}: EMPTY`;
-      }
-      slotsEl.appendChild(chip);
-    }
-
-    const poolEl = document.getElementById("sensor-pool");
-    poolEl.innerHTML = "";
-
-    Object.values(SENSORS).forEach((sensor) => {
-      if (!isSensorUnlocked(sensor.id)) return;
-      const isEquipped = state.equippedSensors.includes(sensor.id);
-      const btn = document.createElement("button");
-      btn.className = `pool-chip ${isEquipped ? "equipped" : ""}`;
-      btn.textContent = `${isEquipped ? "✓ " : "+ "}${sensor.label}`;
-      btn.title = sensor.desc;
-      btn.addEventListener("click", () => toggleSensor(sensor.id));
-      poolEl.appendChild(btn);
-    });
-  }
-
-  function toggleSensor(sensorId) {
-    const idx = state.equippedSensors.indexOf(sensorId);
-    if (idx !== -1) {
-      if (state.equippedSensors.length <= 1) return; // Keep at least 1 input active
-      state.equippedSensors.splice(idx, 1);
-    } else {
-      const maxSlots = getMaxSensorSlots();
-      if (state.equippedSensors.length >= maxSlots) {
-        // Swap oldest sensor slot seamlessly
-        state.equippedSensors.shift();
-      }
-      state.equippedSensors.push(sensorId);
-    }
+    ensureWeights();
     saveState();
-    renderSensorBay();
-    spawnGeneration();
-  }
 
-  function purchaseNode(node) {
-    if (!state.tokenAvailable || state.unlockedNodes.includes(node.id)) return;
-
-    state.unlockedNodes.push(node.id);
-    state.tokenAvailable = false;
-    state.cooldownRemaining = COOLDOWN_SECONDS;
-
-    // Auto-equip newly unlocked sensor if a free slot is open
-    if (node.unlocksSensor && state.equippedSensors.length < getMaxSensorSlots()) {
-      state.equippedSensors.push(node.unlocksSensor);
-    }
-
-    saveState();
     updateTokenUI();
-    renderSensorBay();
-    renderTechTree();
-    spawnGeneration();
+    renderRouting();
+    renderTree();
+    spawnGen();
   }
 
   function updateTokenUI() {
-    const pill = document.getElementById("token-status");
-    const label = document.getElementById("token-label");
-
-    if (state.tokenAvailable) {
-      pill.classList.add("ready");
-      label.textContent = "UPGRADE";
+    const btn = document.getElementById("token-btn");
+    const lbl = document.getElementById("token-label");
+    if (state.tokenReady) {
+      btn.classList.add("ready");
+      lbl.textContent = "UPGRADE";
     } else {
-      pill.classList.remove("ready");
-      label.textContent = `${Math.ceil(state.cooldownRemaining)} sec`;
+      btn.classList.remove("ready");
+      lbl.textContent = `${Math.ceil(state.cooldown)}s`;
     }
   }
 
-  function updateHUD() {
-    document.getElementById("hud-gen").textContent = String(state.generation).padStart(3, "0");
-    document.getElementById("hud-best").textContent = state.bestFitness;
-    document.getElementById("hud-landings").textContent = state.successfulLandings;
+  function updateMetrics() {
+    document.getElementById("m-gen").textContent = String(state.gen).padStart(3, "0");
+    document.getElementById("m-best").textContent = state.best;
+    document.getElementById("m-landings").textContent = state.landings;
   }
 
-  function renderTabs() {
-    const tab1 = document.getElementById("tab-act1");
-    const tab2 = document.getElementById("tab-act2");
-    const tab2Label = document.getElementById("tab-act2-label");
-    const view1 = document.getElementById("view-act1");
-    const view2 = document.getElementById("view-act2");
+  function renderActTabs() {
+    const t1 = document.getElementById("tab-act1");
+    const t2 = document.getElementById("tab-act2");
+    const t3 = document.getElementById("tab-act3");
 
-    if (state.act2Unlocked) {
-      tab2.disabled = false;
-      tab2.classList.remove("locked");
-      tab2Label.textContent = "RESOURCE BASIN";
-      if (activeTab === "act1") {
-        tab2.classList.add("unlocked-pulse");
-      } else {
-        tab2.classList.remove("unlocked-pulse");
-      }
+    t2.disabled = !state.act2Unlocked;
+    t2.classList.toggle("locked", !state.act2Unlocked);
+    t2.classList.toggle("unlocked", state.act2Unlocked);
+
+    t3.disabled = !state.act3Unlocked;
+    t3.classList.toggle("locked", !state.act3Unlocked);
+    t3.classList.toggle("unlocked", state.act3Unlocked);
+
+    [t1, t2, t3].forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.act === currentAct);
+    });
+
+    const mainGrid = document.querySelector(".main-grid");
+    const stage = document.getElementById("act-stage");
+
+    if (currentAct === "act1") {
+      mainGrid.classList.remove("hidden");
+      stage.classList.add("hidden");
+    } else {
+      mainGrid.classList.add("hidden");
+      stage.classList.remove("hidden");
+      document.getElementById("stage-code").textContent =
+        currentAct === "act2" ? "ACT 2" : "ACT 3";
+      document.getElementById("stage-title").textContent =
+        currentAct === "act2" ? "RESOURCE BASIN" : "EARTH RETURN";
     }
-
-    tab1.classList.toggle("active", activeTab === "act1");
-    tab2.classList.toggle("active", activeTab === "act2");
-    view1.classList.toggle("hidden", activeTab !== "act1");
-    view2.classList.toggle("hidden", activeTab !== "act2");
   }
 
-  // --- EVENT LISTENERS ---
-  document.getElementById("tab-act1").addEventListener("click", () => {
-    activeTab = "act1";
-    renderTabs();
+  // --- EVENTS & LOOP ---
+  document.querySelectorAll(".act-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      currentAct = btn.dataset.act;
+      renderActTabs();
+    });
   });
 
-  document.getElementById("tab-act2").addEventListener("click", () => {
-    if (!state.act2Unlocked) return;
-    activeTab = "act2";
-    renderTabs();
-  });
-
-  document.getElementById("back-to-act1").addEventListener("click", () => {
-    activeTab = "act1";
-    renderTabs();
+  document.getElementById("return-act1-btn").addEventListener("click", () => {
+    currentAct = "act1";
+    renderActTabs();
   });
 
   document.querySelectorAll(".speed-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".speed-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      simSpeed = Number(btn.dataset.speed) || 1;
+      speed = Number(btn.dataset.speed) || 1;
     });
   });
 
-  document.getElementById("reset-save-btn").addEventListener("click", () => {
-    localStorage.removeItem(STORAGE_KEY);
+  document.getElementById("reset-btn").addEventListener("click", () => {
+    localStorage.removeItem(SAVE_KEY);
     state = defaultState();
-    activeTab = "act1";
-    generateTerrain();
+    currentAct = "act1";
+    buildTerrain();
     updateTokenUI();
-    updateHUD();
-    renderSensorBay();
-    renderTechTree();
-    renderTabs();
-    spawnGeneration();
+    updateMetrics();
+    renderRouting();
+    renderTree();
+    renderActTabs();
+    spawnGen();
   });
 
-  // --- COOLDOWN TIMER (15s SINGLE BUFFER, NO OFFLINE ACCUMULATION) ---
-  let lastFrameTime = performance.now();
-  let lastRenderedSecond = -1;
+  let prevTime = performance.now();
+  let lastSec = -1;
 
-  function tickCooldown(dtSeconds) {
-    if (state.tokenAvailable) return;
-    state.cooldownRemaining -= dtSeconds;
-    if (state.cooldownRemaining <= 0) {
-      state.cooldownRemaining = 0;
-      state.tokenAvailable = true;
-      saveState();
-      updateTokenUI();
-      renderTechTree();
-      return;
-    }
+  function tick(now) {
+    const dt = Math.min(0.1, (now - prevTime) / 1000);
+    prevTime = now;
 
-    const wholeSec = Math.ceil(state.cooldownRemaining);
-    if (wholeSec !== lastRenderedSecond) {
-      lastRenderedSecond = wholeSec;
-      updateTokenUI();
-      renderTechTree();
-    }
-  }
-
-  // --- MAIN LOOP ---
-  function loop(now) {
-    const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
-    lastFrameTime = now;
-
-    tickCooldown(dt);
-
-    if (activeTab === "act1") {
-      for (let s = 0; s < simSpeed; s++) {
-        stepSimulation();
+    if (!state.tokenReady) {
+      state.cooldown -= dt;
+      if (state.cooldown <= 0) {
+        state.cooldown = 0;
+        state.tokenReady = true;
+        saveState();
+        updateTokenUI();
+        renderTree();
+      } else {
+        const sec = Math.ceil(state.cooldown);
+        if (sec !== lastSec) {
+          lastSec = sec;
+          updateTokenUI();
+          renderTree();
+        }
       }
+    }
+
+    if (currentAct === "act1") {
+      for (let i = 0; i < speed; i++) stepSim();
       renderArena();
       renderNetwork();
     }
 
-    requestAnimationFrame(loop);
+    requestAnimationFrame(tick);
   }
 
-  // --- INIT ---
-  generateTerrain();
-  initDust();
+  buildTerrain();
   updateTokenUI();
-  updateHUD();
-  renderSensorBay();
-  renderTechTree();
-  renderTabs();
-  spawnGeneration();
-  requestAnimationFrame(loop);
+  updateMetrics();
+  renderRouting();
+  renderTree();
+  renderActTabs();
+  spawnGen();
+  requestAnimationFrame(tick);
 })();
