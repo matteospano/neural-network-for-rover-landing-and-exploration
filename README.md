@@ -4,6 +4,8 @@ Rover Evolution is an interactive simulation and neuro-evolution workbench built
 
 The project brings together browser-based simulation, neural-network implementation, evolutionary optimization, persistent state management, and experimental evaluation in a single interactive environment.
 
+add here the full simulation image
+
 ## At a glance
 
 | | |
@@ -39,8 +41,6 @@ The simulation is divided into three independent mission phases, each introducin
 | **Phase 3 — Earth Return** | Perform a more demanding return descent while satisfying stricter landing conditions. | 5/5 perfect landings |
 
 Each phase maintains an independent controller, best-fitness record, and evolutionary progression. This allows different control strategies to emerge according to the requirements of each environment.
-
-![Act 1 - Desert ridge](Act 1 - Desert ridge.png)
 
 ## Neural network architecture
 
@@ -122,6 +122,7 @@ The following tables document recorded playtest sessions. Generation counts repr
 
 ### Phase 1 — Exoplanet Descent
 
+add here ![Act 1 - Desert ridge](Act 1 - Desert ridge.png)
 #### Landing milestone: 5/5
 
 | Generation | Rovers / generation | Sensor configuration | Hidden topology | Best score | Playtest note |
@@ -147,6 +148,8 @@ The following tables document recorded playtest sessions. Generation counts repr
 
 The objective is to collect 10 resources while navigating the terrain and avoiding pits.
 
+add here the second phase image
+
 | Generation | Rovers / generation | Sensor configuration | Hidden topology | Average gathers | Best score | Playtest note |
 | ---: | ---: | --- | --- | ---: | ---: | --- |
 | 2 | 5 | All available sensors (6) | `6–4–4` | 5.0 | 2137 | Speed run |
@@ -159,6 +162,8 @@ The objective is to collect 10 resources while navigating the terrain and avoidi
 This suggests that the fitness function could benefit from additional incentives for deliberate navigation and efficient resource collection.
 
 ### Phase 3 — Earth Return
+
+add here the 3rd phase image
 
 #### Perfect landing milestone: 5/5
 
