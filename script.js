@@ -1,336 +1,451 @@
 (() => {
-  const SAVE_KEY = "rover_evo_save_v3";
-  const COOLDOWN_SEC = 15;
-  const ROVER_COUNT = 5;
-  const MAX_SLOTS = 8;
+  const SAVE_KEY = "rover_evo_save_v6";
+  const COOLDOWN_SEC = 1;
+  const MAX_SLOTS = 6;
   const OUT_COUNT = 3;
+  const LANDINGS_FOR_ACT2 = 5;
+  const INITIAL_CARGO = 10;
 
-  // All 8 single inputs for Act 1
-  const INPUTS = {
-    altitude: {
-      label: "ALTITUDE",
-      read: (r, g) => Math.min(1, Math.max(0, (g.y - (r.y + 12)) / 260)),
-    },
+  // --- SENSORS PER ACT ---
+  const ACT1_SENSORS = {
     v_velocity: {
       label: "V-VELOCITY",
-      read: (r) => Math.max(-1, Math.min(1, r.vy / 4.0)),
+      read: (r) => Math.max(-1, Math.min(1, r.vy / 3.5)),
     },
     tilt_angle: {
       label: "TILT ANGLE",
-      read: (r) => Math.max(-1, Math.min(1, r.angle / 1.1)),
+      read: (r) => Math.max(-1, Math.min(1, r.angle / 1.0)),
     },
     gyro_rate: {
       label: "GYRO RATE",
-      read: (r) => Math.max(-1, Math.min(1, r.angVel / 0.09)),
+      read: (r) => Math.max(-1, Math.min(1, r.angVel / 0.08)),
     },
     wind_speed: {
       label: "WIND SPEED",
-      read: (_r, _g, wind) => Math.max(-1, Math.min(1, wind * 18)),
+      read: (_r, _env, wind) => Math.max(-1, Math.min(1, wind * 20)),
     },
     h_drift: {
       label: "H-DRIFT",
-      read: (r) => Math.max(-1, Math.min(1, r.vx / 2.6)),
+      read: (r) => Math.max(-1, Math.min(1, r.vx / 2.2)),
     },
     slope_angle: {
       label: "SLOPE ANGLE",
-      read: (_r, g) => Math.max(-1, Math.min(1, g.slope / 0.7)),
-    },
-    ground_prox: {
-      label: "GROUND PROX",
-      read: (r, g) => {
-        const alt = Math.max(0, g.y - (r.y + 12));
-        return alt < 75 ? 1 - alt / 75 : 0;
-      },
+      read: (_r, env) => Math.max(-1, Math.min(1, env.slope / 0.65)),
     },
   };
 
-  // Expanded BRAIN column (up to 8 slots, 6 H1 nodes, 4 H2 nodes) + 3 Act 1 columns
-  const COLUMNS = [
+  // Act 3 includes ALTITUDE and environment/hull sensors
+  const ACT3_SENSORS = {
+    altitude: {
+      label: "ALTITUDE",
+      read: (r, env) => Math.min(1, Math.max(0, (env.surfaceY - (r.y + 12)) / 260)),
+    },
+    tilt_angle: {
+      label: "TILT ANGLE",
+      read: (r) => Math.max(-1, Math.min(1, r.angle / 1.0)),
+    },
+    gyro_rate: {
+      label: "GYRO RATE",
+      read: (r) => Math.max(-1, Math.min(1, r.angVel / 0.08)),
+    },
+    wind_speed: {
+      label: "WIND SPEED",
+      read: (_r, _env, wind) => Math.max(-1, Math.min(1, wind * 20)),
+    },
+    sea_current: {
+      label: "SEA CURRENT",
+      read: (_r, env) => Math.max(-1, Math.min(1, env.current * 14)),
+    },
+    slope_angle: {
+      label: "SLOPE ANGLE",
+      read: (_r, env) => Math.max(-1, Math.min(1, env.slope / 0.85)),
+    },
+  };
+
+  // --- 4 COLUMNS x 6 UPGRADES FOR ACT 1 ---
+  const ACT1_COLUMNS = [
     {
       title: "BRAIN",
+      sequential: true,
       items: [
-        { id: "slot_3", name: "+1 Input Slot", desc: "3 input slots." },
-        { id: "h1_3", name: "+1 Layer-1 Node", desc: "3 nodes in layer 1." },
-        { id: "slot_4", name: "+1 Input Slot", desc: "4 input slots." },
-        { id: "h1_4", name: "+1 Layer-1 Node", desc: "4 nodes in layer 1." },
-        { id: "h2_2", name: "+2 Layer-2 Nodes", desc: "Adds hidden layer 2." },
-        { id: "slot_6", name: "+2 Input Slots", desc: "6 input slots." },
-        { id: "h1_6", name: "+2 Layer-1 Nodes", desc: "6 nodes in layer 1." },
-        { id: "slot_8_h2_4", name: "8 Slots & +2 L2", desc: "All 8 slots & 4 L2 nodes." },
+        { id: "br_1", name: "+2 Slots, +1 L1", desc: "2 input slots, 2 L1 nodes." },
+        { id: "br_2", name: "3 Rovers", desc: "3 simultaneous rovers." },
+        { id: "br_3", name: "+2 Slots, +3 L1", desc: "4 input slots, 5 L1 nodes." },
+        { id: "br_4", name: "5 Rovers", desc: "5 simultaneous rovers." },
+        { id: "br_5", name: "+4 L2 Nodes", desc: "Adds layer 2 (4 nodes)." },
+        { id: "br_6", name: "6-4-4 Net", desc: "6 slots, 6-4-4 layers." },
       ],
     },
     {
       title: "SENSORS",
+      sequential: false,
       items: [
-        { id: "sen_wind", name: "Wind & Drift", desc: "Unlocks WIND & H-DRIFT." },
-        { id: "sen_slope", name: "Slope & Prox", desc: "Unlocks SLOPE & PROX." },
+        { id: "sen_vy", name: "V-Vel Sensor", desc: "Vertical speed input." },
+        { id: "sen_tilt", name: "Tilt Sensor", desc: "Hull angle input." },
+        { id: "sen_gyro", name: "Gyro Sensor", desc: "Angular rate input." },
+        { id: "sen_wind", name: "Wind Sensor", desc: "Ambient wind input." },
+        { id: "sen_drift", name: "Drift Sensor", desc: "Horizontal speed input." },
+        { id: "sen_slope", name: "Slope Sensor", desc: "Ground incline input." },
       ],
     },
     {
       title: "THRUSTERS",
+      sequential: true,
       items: [
-        { id: "rcs_jets", name: "RCS Jets", desc: "Left & right rotation." },
-        { id: "leg_flex", name: "Flex Legs", desc: "Slope & impact cushion." },
-        { id: "fine_thrust", name: "Fine Throttle", desc: "Gradual main thruster." },
+        { id: "th_rcs_light", name: "Light RCS", desc: "Weak left/right jets." },
+        { id: "th_rcs_full", name: "Full RCS", desc: "Strong left/right jets." },
+        { id: "th_legs_light", name: "Light Legs", desc: "Mild impact cushion." },
+        { id: "th_legs_full", name: "Heavy Legs", desc: "Wide slope & impact." },
+        { id: "th_fine_light", name: "Light Trim", desc: "Slight throttle smoothing." },
+        { id: "th_fine_full", name: "Precision Thrust", desc: "Full proportional thrust." },
       ],
     },
     {
       title: "REWARD",
+      sequential: true,
       items: [
-        { id: "soft_touch", name: "Soft Touch", desc: "Rewards low impact vy." },
-        { id: "level_hull", name: "Level Hull", desc: "Rewards upright hull." },
-        { id: "fuel_save", name: "Fuel Margin", desc: "Bonus for saved fuel." },
+        { id: "rw_soft_light", name: "Soft Bonus (Light)", desc: "Small soft-landing bonus." },
+        { id: "rw_soft_full", name: "Soft Bonus (Full)", desc: "High soft-landing bonus." },
+        { id: "rw_level_light", name: "Level Bonus (Light)", desc: "Small upright bonus." },
+        { id: "rw_level_full", name: "Level Bonus (Full)", desc: "High upright bonus." },
+        { id: "rw_fuel_light", name: "Fuel Bonus (Light)", desc: "Small saved-fuel bonus." },
+        { id: "rw_fuel_full", name: "Fuel Bonus (Full)", desc: "High saved-fuel bonus." },
       ],
     },
   ];
 
-  const defaultState = () => ({
+  // --- 4 COLUMNS x 6 UPGRADES FOR ACT 3 (EARTH RETURN + CARGO + SEA) ---
+  const ACT3_COLUMNS = [
+    {
+      title: "BRAIN",
+      sequential: true,
+      items: [
+        { id: "a3_br_1", name: "+2 Slots, +1 L1", desc: "2 input slots, 2 L1 nodes." },
+        { id: "a3_br_2", name: "3 Rovers", desc: "3 simultaneous rovers." },
+        { id: "a3_br_3", name: "+2 Slots, +3 L1", desc: "4 input slots, 5 L1 nodes." },
+        { id: "a3_br_4", name: "5 Rovers", desc: "5 simultaneous rovers." },
+        { id: "a3_br_5", name: "+4 L2, +4 L3", desc: "Adds L2 (4) & L3 (4)." },
+        { id: "a3_br_6", name: "6-4-4-3 Net", desc: "6 slots + L4 (3 nodes)." },
+      ],
+    },
+    {
+      title: "SENSORS",
+      sequential: false,
+      items: [
+        { id: "a3_sen_alt", name: "Altitude Sensor", desc: "Height above ground/sea." },
+        { id: "a3_sen_tilt", name: "Tilt Sensor", desc: "Hull pitch angle." },
+        { id: "a3_sen_gyro", name: "Gyro Sensor", desc: "Angular rate." },
+        { id: "a3_sen_wind", name: "Wind Sensor", desc: "Earth storm wind." },
+        { id: "a3_sen_sea", name: "Current Sensor", desc: "Ocean drift & waves." },
+        { id: "a3_sen_slope", name: "Slope Sensor", desc: "Surface incline." },
+      ],
+    },
+    {
+      title: "THRUSTERS",
+      sequential: true,
+      items: [
+        { id: "a3_th_rcs", name: "RCS Thrusters", desc: "Left/right attitude jets." },
+        { id: "a3_th_strut_lt", name: "Light Struts", desc: "Light landing shock gear." },
+        { id: "a3_th_strut_hv", name: "Heavy Struts", desc: "Reinforced landing gear." },
+        { id: "a3_th_float", name: "Float Hull", desc: "Prevents sinking in sea." },
+        { id: "a3_th_bay_lt", name: "Light Cargo Bay", desc: "Reduces mid-air spill." },
+        { id: "a3_th_bay_hv", name: "Locked Cargo Bay", desc: "Strong spill & impact lock." },
+      ],
+    },
+    {
+      title: "REWARD",
+      sequential: true,
+      items: [
+        { id: "a3_rw_nosink", name: "No-Sink Base", desc: "Heavy penalty for sinking." },
+        { id: "a3_rw_soft_lt", name: "Soft Touch (Light)", desc: "Mild gentle-impact bonus." },
+        { id: "a3_rw_soft_hv", name: "Soft Touch (Full)", desc: "Strong gentle-impact bonus." },
+        { id: "a3_rw_level", name: "Level Posture", desc: "Rewards stable hull tilt." },
+        { id: "a3_rw_cargo_lt", name: "Cargo Yield (Light)", desc: "Bonus per cargo kept." },
+        { id: "a3_rw_cargo_hv", name: "Perfect Cargo Yield", desc: "High payout for 10/10 kept." },
+      ],
+    },
+  ];
+
+  const ACT1_SENSOR_MAP = {
+    sen_vy: "v_velocity",
+    sen_tilt: "tilt_angle",
+    sen_gyro: "gyro_rate",
+    sen_wind: "wind_speed",
+    sen_drift: "h_drift",
+    sen_slope: "slope_angle",
+  };
+
+  const ACT3_SENSOR_MAP = {
+    a3_sen_alt: "altitude",
+    a3_sen_tilt: "tilt_angle",
+    a3_sen_gyro: "gyro_rate",
+    a3_sen_wind: "wind_speed",
+    a3_sen_sea: "sea_current",
+    a3_sen_slope: "slope_angle",
+  };
+
+  const ENVIRONMENTS = ["DESERT RIDGE", "STEEP CRAGS", "CALM SEA", "ROUGH SEA"];
+
+  const createActState = () => ({
     tokenReady: true,
     cooldown: 0,
     unlocked: [],
-    act2Unlocked: false,
-    act3Unlocked: false,
-    slots: ["altitude", "tilt_angle"],
+    slots: [null, null, null, null, null, null],
     gen: 1,
     best: 0,
     landings: 0,
-    // w1: [h1][MAX_SLOTS], b1: [h1]
-    // w2: [h2][h1], b2: [h2]  (if h2 === 0, direct h1 -> out)
-    // w3: [out][h2 or h1], b3: [out]
+    perfectLandings: 0,
     weights: null,
   });
 
-  let state = loadState();
+  const createRootStore = () => ({
+    act2Unlocked: false,
+    act3Unlocked: true,
+    acts: {
+      act1: createActState(),
+      act2: createActState(),
+      act3: createActState(),
+    },
+  });
+
+  let store = loadStore();
   let currentAct = "act1";
+  let pausedByModal = false;
   let speed = 1;
 
-  function loadState() {
+  function loadStore() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return defaultState();
-      return { ...defaultState(), ...JSON.parse(raw) };
+      if (!raw) return createRootStore();
+      const parsed = JSON.parse(raw);
+      return {
+        act2Unlocked: Boolean(parsed.act2Unlocked),
+        act3Unlocked: true,
+        acts: {
+          act1: { ...createActState(), ...(parsed.acts?.act1 || {}) },
+          act2: { ...createActState(), ...(parsed.acts?.act2 || {}) },
+          act3: { ...createActState(), ...(parsed.acts?.act3 || {}) },
+        },
+      };
     } catch {
-      return defaultState();
+      return createRootStore();
     }
   }
 
-  function saveState() {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  function saveStore() {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(store));
   }
 
-  function getSlotCount() {
-    let n = 2;
-    if (state.unlocked.includes("slot_3")) n = 3;
-    if (state.unlocked.includes("slot_4")) n = 4;
-    if (state.unlocked.includes("slot_6")) n = 6;
-    if (state.unlocked.includes("slot_8_h2_4")) n = 8;
-    return n;
+  function actState(actKey = currentAct) {
+    return store.acts[actKey];
   }
 
-  function getH1Count() {
-    let n = 2;
-    if (state.unlocked.includes("h1_3")) n = 3;
-    if (state.unlocked.includes("h1_4")) n = 4;
-    if (state.unlocked.includes("h1_6")) n = 6;
-    return n;
+  function getActiveColumns(actKey = currentAct) {
+    return actKey === "act3" ? ACT3_COLUMNS : ACT1_COLUMNS;
   }
 
-  function getH2Count() {
+  function getActiveSensorCatalog(actKey = currentAct) {
+    return actKey === "act3" ? ACT3_SENSORS : ACT1_SENSORS;
+  }
+
+  function getUnlockedSlotCount(a = actState()) {
+    if (currentAct === "act3") {
+      let n = 0;
+      if (a.unlocked.includes("a3_br_1")) n = 2;
+      if (a.unlocked.includes("a3_br_3")) n = 4;
+      if (a.unlocked.includes("a3_br_6")) n = 6;
+      return n;
+    }
     let n = 0;
-    if (state.unlocked.includes("h2_2")) n = 2;
-    if (state.unlocked.includes("slot_8_h2_4")) n = 4;
+    if (a.unlocked.includes("br_1")) n = 2;
+    if (a.unlocked.includes("br_3")) n = 4;
+    if (a.unlocked.includes("br_6")) n = 6;
     return n;
   }
 
-  function getUnlockedInputIds() {
-    // All 8 inputs are available to pick once unlocked, with base 4 always ready
-    const ids = ["altitude", "v_velocity", "tilt_angle", "gyro_rate"];
-    if (state.unlocked.includes("sen_wind")) ids.push("wind_speed", "h_drift");
-    if (state.unlocked.includes("sen_slope")) ids.push("slope_angle", "ground_prox");
-    return ids;
+  function getRoverCount(a = actState()) {
+    if (currentAct === "act3") {
+      let n = 1;
+      if (a.unlocked.includes("a3_br_2")) n = 3;
+      if (a.unlocked.includes("a3_br_4")) n = 5;
+      return n;
+    }
+    let n = 1;
+    if (a.unlocked.includes("br_2")) n = 3;
+    if (a.unlocked.includes("br_4")) n = 5;
+    return n;
   }
 
-  function syncSlots() {
-    const count = getSlotCount();
-    const avail = getUnlockedInputIds();
-    while (state.slots.length < count) {
-      const next = avail.find((id) => !state.slots.includes(id));
-      state.slots.push(next || avail[0]);
+  // Act 1 reaches 6-4-4; Act 3 reaches 6-4-4-3 (4 hidden layers)
+  function getLayerSizes(a = actState()) {
+    if (currentAct === "act3") {
+      let h1 = 1;
+      if (a.unlocked.includes("a3_br_1")) h1 = 2;
+      if (a.unlocked.includes("a3_br_3")) h1 = 5;
+      if (a.unlocked.includes("a3_br_6")) h1 = 6;
+
+      const hasDeep = a.unlocked.includes("a3_br_5") || a.unlocked.includes("a3_br_6");
+      const h2 = hasDeep ? 4 : 0;
+      const h3 = hasDeep ? 4 : 0;
+      const h4 = a.unlocked.includes("a3_br_6") ? 3 : 0;
+      return [h1, h2, h3, h4];
     }
-    if (state.slots.length > count) {
-      state.slots = state.slots.slice(0, count);
-    }
+
+    let h1 = 1;
+    if (a.unlocked.includes("br_1")) h1 = 2;
+    if (a.unlocked.includes("br_3")) h1 = 5;
+    if (a.unlocked.includes("br_6")) h1 = 6;
+
+    const h2 = a.unlocked.includes("br_5") || a.unlocked.includes("br_6") ? 4 : 0;
+    const h3 = a.unlocked.includes("br_6") ? 4 : 0;
+    return [h1, h2, h3, 0];
   }
 
-  function ensureWeights() {
-    const h1 = getH1Count();
-    const h2 = getH2Count();
-    const prevH2 = state.weights?.h2Count ?? 0;
+  function getUnlockedSensorIds(a = actState()) {
+    const map = currentAct === "act3" ? ACT3_SENSOR_MAP : ACT1_SENSOR_MAP;
+    return Object.entries(map)
+      .filter(([upgId]) => a.unlocked.includes(upgId))
+      .map(([, sId]) => sId);
+  }
 
-    let w = state.weights || {
-      h1Count: h1,
-      h2Count: h2,
+  function getAssignedSlotCount(a = actState()) {
+    const uSlots = getUnlockedSlotCount(a);
+    const catalog = getActiveSensorCatalog();
+    let c = 0;
+    for (let s = 0; s < uSlots; s++) {
+      if (a.slots[s] && catalog[a.slots[s]]) c++;
+    }
+    return c;
+  }
+
+  // Preserves existing weights across topology growth; resets only swapped input slot
+  function ensureWeights(a = actState()) {
+    const sizes = getLayerSizes(a).filter((n) => n > 0);
+    const prev = a.weights;
+
+    const w = {
+      sizes,
       w1: [],
       b1: [],
-      w2: [],
-      b2: [],
-      w3: [],
-      b3: [],
+      wHidden: [],
+      bHidden: [],
+      wOut: [],
+      bOut: [],
     };
 
-    // Layer 1 weights: [h1][MAX_SLOTS]
+    const h1 = sizes[0];
     for (let i = 0; i < h1; i++) {
-      if (!w.w1[i]) w.w1[i] = [];
+      w.w1[i] = [];
       for (let s = 0; s < MAX_SLOTS; s++) {
-        if (typeof w.w1[i][s] !== "number") {
-          // Slight negative/neutral bias so initial net doesn't blindly max thrust
-          w.w1[i][s] = (Math.random() - 0.5) * 0.4;
-        }
+        const old = prev?.w1?.[i]?.[s];
+        w.w1[i][s] = typeof old === "number" ? old : (Math.random() - 0.5) * 0.8;
       }
-      w.w1[i].length = MAX_SLOTS;
-      if (typeof w.b1[i] !== "number") w.b1[i] = -0.15;
-    }
-    w.w1.length = h1;
-    w.b1.length = h1;
-
-    // If layer 2 count changed, rebuild downstream connections cleanly while keeping L1
-    if (prevH2 !== h2) {
-      w.w2 = [];
-      w.b2 = [];
-      w.w3 = [];
-      w.b3 = [];
+      const oldB = prev?.b1?.[i];
+      w.b1[i] = typeof oldB === "number" ? oldB : (Math.random() - 0.5) * 0.4;
     }
 
-    if (h2 > 0) {
-      for (let j = 0; j < h2; j++) {
-        if (!w.w2[j]) w.w2[j] = [];
-        for (let i = 0; i < h1; i++) {
-          if (typeof w.w2[j][i] !== "number") w.w2[j][i] = (Math.random() - 0.5) * 0.4;
+    // Transitions between consecutive hidden layers: sizes[k] -> sizes[k+1]
+    for (let t = 0; t < sizes.length - 1; t++) {
+      const fromN = sizes[t];
+      const toN = sizes[t + 1];
+      w.wHidden[t] = [];
+      w.bHidden[t] = [];
+      for (let j = 0; j < toN; j++) {
+        w.wHidden[t][j] = [];
+        for (let i = 0; i < fromN; i++) {
+          const old = prev?.wHidden?.[t]?.[j]?.[i];
+          w.wHidden[t][j][i] = typeof old === "number" ? old : (Math.random() - 0.5) * 0.8;
         }
-        w.w2[j].length = h1;
-        if (typeof w.b2[j] !== "number") w.b2[j] = -0.1;
+        const oldB = prev?.bHidden?.[t]?.[j];
+        w.bHidden[t][j] = typeof oldB === "number" ? oldB : 0;
       }
-      w.w2.length = h2;
-      w.b2.length = h2;
-
-      for (let o = 0; o < OUT_COUNT; o++) {
-        if (!w.w3[o]) w.w3[o] = [];
-        for (let j = 0; j < h2; j++) {
-          if (typeof w.w3[o][j] !== "number") {
-            w.w3[o][j] = o === 0 ? -0.25 : (Math.random() - 0.5) * 0.3;
-          }
-        }
-        w.w3[o].length = h2;
-        if (typeof w.b3[o] !== "number") w.b3[o] = o === 0 ? -0.35 : -0.2;
-      }
-      w.w3.length = OUT_COUNT;
-      w.b3.length = OUT_COUNT;
-    } else {
-      w.w2 = [];
-      w.b2 = [];
-      for (let o = 0; o < OUT_COUNT; o++) {
-        if (!w.w3[o]) w.w3[o] = [];
-        for (let i = 0; i < h1; i++) {
-          if (typeof w.w3[o][i] !== "number") {
-            w.w3[o][i] = o === 0 ? -0.25 : (Math.random() - 0.5) * 0.3;
-          }
-        }
-        w.w3[o].length = h1;
-        if (typeof w.b3[o] !== "number") w.b3[o] = o === 0 ? -0.35 : -0.2;
-      }
-      w.w3.length = OUT_COUNT;
-      w.b3.length = OUT_COUNT;
     }
 
-    w.h1Count = h1;
-    w.h2Count = h2;
-    state.weights = w;
+    const lastN = sizes[sizes.length - 1];
+    const prevLastN = prev?.sizes?.[prev.sizes.length - 1] ?? 0;
+    const sameDepth = prev && prev.sizes.length === sizes.length;
+
+    for (let o = 0; o < OUT_COUNT; o++) {
+      w.wOut[o] = [];
+      for (let idx = 0; idx < lastN; idx++) {
+        const old = sameDepth && idx < prevLastN ? prev?.wOut?.[o]?.[idx] : undefined;
+        w.wOut[o][idx] = typeof old === "number" ? old : (Math.random() - 0.5) * 0.8;
+      }
+      const oldBO = prev?.bOut?.[o];
+      w.bOut[o] = typeof oldBO === "number" ? oldBO : 0;
+    }
+
+    a.weights = w;
     return w;
   }
 
   function resetSlotWeights(slotIdx) {
     const w = ensureWeights();
     for (let i = 0; i < w.w1.length; i++) {
-      w.w1[i][slotIdx] = 0;
+      w.w1[i][slotIdx] = (Math.random() - 0.5) * 0.5;
     }
   }
 
   function cloneWeights(src) {
     return {
-      h1Count: src.h1Count,
-      h2Count: src.h2Count,
+      sizes: [...src.sizes],
       w1: src.w1.map((r) => [...r]),
       b1: [...src.b1],
-      w2: src.w2.map((r) => [...r]),
-      b2: [...src.b2],
-      w3: src.w3.map((r) => [...r]),
-      b3: [...src.b3],
+      wHidden: src.wHidden.map((mat) => mat.map((r) => [...r])),
+      bHidden: src.bHidden.map((arr) => [...arr]),
+      wOut: src.wOut.map((r) => [...r]),
+      bOut: [...src.bOut],
     };
   }
 
-  function mutateWeights(src, rate = 0.35, amp = 0.25) {
+  function mutateWeights(src, rate = 0.45, amp = 0.4) {
     const m = cloneWeights(src);
-    const activeSlots = getSlotCount();
-    for (const row of m.w1) {
-      for (let s = 0; s < activeSlots; s++) {
-        if (Math.random() < rate) row[s] += (Math.random() * 2 - 1) * amp;
+    const nudgeArr = (arr) => {
+      for (let i = 0; i < arr.length; i++) {
+        if (Math.random() < rate) arr[i] += (Math.random() * 2 - 1) * amp;
       }
-    }
-    for (let i = 0; i < m.b1.length; i++) {
-      if (Math.random() < rate) m.b1[i] += (Math.random() * 2 - 1) * amp;
-    }
-    for (const row of m.w2) {
-      for (let i = 0; i < row.length; i++) {
-        if (Math.random() < rate) row[i] += (Math.random() * 2 - 1) * amp;
-      }
-    }
-    for (let j = 0; j < m.b2.length; j++) {
-      if (Math.random() < rate) m.b2[j] += (Math.random() * 2 - 1) * amp;
-    }
-    for (const row of m.w3) {
-      for (let k = 0; k < row.length; k++) {
-        if (Math.random() < rate) row[k] += (Math.random() * 2 - 1) * amp;
-      }
-    }
-    for (let o = 0; o < m.b3.length; o++) {
-      if (Math.random() < rate) m.b3[o] += (Math.random() * 2 - 1) * amp;
-    }
+    };
+    const nudgeMat = (mat) => mat.forEach(nudgeArr);
+
+    nudgeMat(m.w1);
+    nudgeArr(m.b1);
+    m.wHidden.forEach(nudgeMat);
+    m.bHidden.forEach(nudgeArr);
+    nudgeMat(m.wOut);
+    nudgeArr(m.bOut);
     return m;
   }
 
-  function evalNet(w, slotInputs) {
-    const padded = new Array(MAX_SLOTS).fill(0);
-    for (let s = 0; s < slotInputs.length && s < MAX_SLOTS; s++) {
-      padded[s] = slotInputs[s];
-    }
-
-    const h1 = w.w1.map((row, i) => {
+  function evalNet(w, slotValues) {
+    const layerActs = [];
+    const l1 = w.w1.map((row, i) => {
       let acc = w.b1[i] || 0;
-      for (let s = 0; s < MAX_SLOTS; s++) acc += padded[s] * (row[s] || 0);
+      for (let s = 0; s < MAX_SLOTS; s++) acc += (slotValues[s] || 0) * (row[s] || 0);
       return Math.tanh(acc);
     });
+    layerActs.push(l1);
 
-    let prevLayer = h1;
-    let h2 = [];
-    if (w.h2Count > 0) {
-      h2 = w.w2.map((row, j) => {
-        let acc = w.b2[j] || 0;
-        for (let i = 0; i < h1.length; i++) acc += h1[i] * (row[i] || 0);
+    for (let t = 0; t < w.wHidden.length; t++) {
+      const prevAct = layerActs[t];
+      const nextAct = w.wHidden[t].map((row, j) => {
+        let acc = w.bHidden[t][j] || 0;
+        for (let i = 0; i < prevAct.length; i++) acc += prevAct[i] * (row[i] || 0);
         return Math.tanh(acc);
       });
-      prevLayer = h2;
+      layerActs.push(nextAct);
     }
 
-    const outputs = w.w3.map((row, o) => {
-      let acc = w.b3[o] || 0;
-      for (let k = 0; k < prevLayer.length; k++) acc += prevLayer[k] * (row[k] || 0);
+    const lastAct = layerActs[layerActs.length - 1];
+    const outputs = w.wOut.map((row, o) => {
+      let acc = w.bOut[o] || 0;
+      for (let idx = 0; idx < lastAct.length; idx++) acc += lastAct[idx] * (row[idx] || 0);
       return 1 / (1 + Math.exp(-acc));
     });
 
-    return { inputs: slotInputs, h1, h2, outputs };
+    return { slotValues, layerActs, outputs };
   }
 
-  // --- SIMULATION ---
+  // --- ENVIRONMENT & SIMULATION ---
   const arenaCanvas = document.getElementById("arena-canvas");
   const arenaCtx = arenaCanvas.getContext("2d");
   const netCanvas = document.getElementById("net-canvas");
@@ -341,85 +456,148 @@
   let terrain = [];
   let wind = 0.02;
   let windT = 0;
+  let waveT = 0;
+  let currentEnvName = "DESERT RIDGE";
   let rovers = [];
   let bestTrace = null;
 
-  function buildTerrain() {
+  function pickEnvironmentForGen(gen) {
+    if (currentAct !== "act3") {
+      currentEnvName = "DESERT RIDGE";
+      return;
+    }
+    currentEnvName = ENVIRONMENTS[(gen - 1) % ENVIRONMENTS.length];
+  }
+
+  function buildSurface() {
     terrain = [];
-    const segs = 46;
+    const segs = 48;
     const step = AW / segs;
+
     for (let i = 0; i <= segs; i++) {
       const x = i * step;
-      const wave =
-        Math.sin(i * 0.34) * 20 +
-        Math.cos(i * 0.16) * 16 +
-        Math.sin(i * 0.7) * 6;
-      terrain.push({ x, y: Math.min(AH - 24, Math.max(AH - 120, AH - 66 + wave)) });
+      let y = AH - 66;
+
+      if (currentAct === "act1" || currentEnvName === "DESERT RIDGE") {
+        const wave =
+          Math.sin(i * 0.34) * 20 +
+          Math.cos(i * 0.16) * 16 +
+          Math.sin(i * 0.7) * 6;
+        y = Math.min(AH - 24, Math.max(AH - 120, AH - 66 + wave));
+      } else if (currentEnvName === "STEEP CRAGS") {
+        // Pronounced peaks and steep slopes
+        const crag =
+          Math.sin(i * 0.55) * 44 +
+          Math.cos(i * 1.15) * 24 +
+          (i % 6 === 0 ? -26 : 12);
+        y = Math.min(AH - 22, Math.max(AH - 155, AH - 84 + crag));
+      } else if (currentEnvName === "CALM SEA") {
+        const ripple = Math.sin(i * 0.25 + waveT) * 4;
+        y = AH - 62 + ripple;
+      } else if (currentEnvName === "ROUGH SEA") {
+        const swell =
+          Math.sin(i * 0.42 + waveT * 1.6) * 18 +
+          Math.cos(i * 0.85 - waveT * 1.1) * 10;
+        y = AH - 68 + swell;
+      }
+
+      terrain.push({ x, y });
     }
   }
 
-  function sampleTerrain(x) {
+  function sampleSurface(x) {
     const cx = Math.max(0, Math.min(AW - 0.01, x));
     const step = AW / (terrain.length - 1);
     const idx = Math.floor(cx / step);
     const p1 = terrain[idx];
     const p2 = terrain[Math.min(terrain.length - 1, idx + 1)];
     const t = (cx - p1.x) / (p2.x - p1.x || 1);
-    return {
-      y: p1.y + (p2.y - p1.y) * t,
-      slope: Math.atan2(p2.y - p1.y, p2.x - p1.x),
-    };
+    const surfaceY = p1.y + (p2.y - p1.y) * t;
+    const slope = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+
+    const isSea =
+      currentAct === "act3" &&
+      (currentEnvName === "CALM SEA" || currentEnvName === "ROUGH SEA");
+    const current = isSea
+      ? currentEnvName === "ROUGH SEA"
+        ? Math.sin(waveT * 0.9) * 0.055 + 0.025
+        : Math.sin(waveT * 0.5) * 0.015
+      : 0;
+
+    return { surfaceY, slope, isSea, current };
   }
 
   function spawnGen() {
-    syncSlots();
-    const base = ensureWeights();
-    rovers = [];
-    const sector = AW / ROVER_COUNT;
+    const a = actState();
+    pickEnvironmentForGen(a.gen);
+    buildSurface();
 
-    for (let i = 0; i < ROVER_COUNT; i++) {
-      const startX = sector * (i + 0.5);
-      const startY = 54;
+    const base = ensureWeights(a);
+    const count = getRoverCount(a);
+    rovers = [];
+
+    const sector = AW / 5;
+    const indices = count === 1 ? [2] : count === 3 ? [1, 2, 3] : [0, 1, 2, 3, 4];
+
+    indices.forEach((secIdx, i) => {
+      const startX = sector * (secIdx + 0.5);
+      const startY = 48;
       rovers.push({
         id: i,
         startY,
         x: startX,
         y: startY,
-        vx: (Math.random() - 0.5) * 0.2,
+        vx: (Math.random() - 0.5) * 0.25,
         vy: 0.25,
-        angle: (Math.random() - 0.5) * 0.12,
+        angle: (Math.random() - 0.5) * 0.14,
         angVel: 0,
         fuel: 100,
+        cargo: currentAct === "act3" ? INITIAL_CARGO : 0,
+        spillCooldown: 0,
         alive: true,
         landed: false,
+        perfect: false,
+        sunk: false,
         crashed: false,
         climbedAboveStart: false,
         footAngle: 0,
         fitness: 1,
         ticks: 0,
         thrust: { main: false, left: false, right: false },
-        weights: i === 0 ? cloneWeights(base) : mutateWeights(base, 0.35, 0.25),
+        weights: i === 0 ? cloneWeights(base) : mutateWeights(base, 0.45, 0.4),
         trace: null,
         sparks: [],
       });
-    }
+    });
   }
 
-  function readInputs(r) {
-    const g = sampleTerrain(r.x);
-    return state.slots.map((id) => (INPUTS[id] ? INPUTS[id].read(r, g, wind) : 0));
+  function readSlotValues(r, a = actState()) {
+    const env = sampleSurface(r.x);
+    const uSlots = getUnlockedSlotCount(a);
+    const catalog = getActiveSensorCatalog();
+    const vals = new Array(MAX_SLOTS).fill(0);
+
+    for (let s = 0; s < uSlots; s++) {
+      const sId = a.slots[s];
+      if (sId && catalog[sId]) {
+        vals[s] = catalog[sId].read(r, env, wind);
+      }
+    }
+    return vals;
   }
 
   function stepSim() {
-    windT += 0.01;
-    wind = Math.sin(windT) * 0.025 + Math.cos(windT * 0.45) * 0.012;
+    const a = actState();
+    windT += 0.012;
+    waveT += 0.045;
 
-    const hasRcs = state.unlocked.includes("rcs_jets");
-    const hasFlexLegs = state.unlocked.includes("leg_flex");
-    const hasFineThrust = state.unlocked.includes("fine_thrust");
-    const hasSoftTouch = state.unlocked.includes("soft_touch");
-    const hasLevelHull = state.unlocked.includes("level_hull");
-    const hasFuelSave = state.unlocked.includes("fuel_save");
+    if (currentAct === "act3" && (currentEnvName === "CALM SEA" || currentEnvName === "ROUGH SEA")) {
+      buildSurface();
+    }
+
+    const windScale =
+      currentAct === "act3" && currentEnvName === "ROUGH SEA" ? 2.1 : currentAct === "act3" ? 1.4 : 1;
+    wind = (Math.sin(windT) * 0.025 + Math.cos(windT * 0.45) * 0.012) * windScale;
 
     let aliveCount = 0;
 
@@ -431,31 +609,59 @@
         return s.life > 0;
       });
 
+      if (r.spillCooldown > 0) r.spillCooldown--;
+
+      // Sinking rover slowly drops below water
+      if (r.sunk && r.y < AH - 8) {
+        r.y += 0.65;
+        r.angle += 0.015;
+      }
+
       if (!r.alive) continue;
       aliveCount++;
       r.ticks++;
 
-      const trace = evalNet(r.weights, readInputs(r));
+      const trace = evalNet(r.weights, readSlotValues(r, a));
       r.trace = trace;
 
       const mainAct = trace.outputs[0];
       const leftAct = trace.outputs[1];
       const rightAct = trace.outputs[2];
 
-      const mainOn = mainAct > 0.54 && r.fuel > 0;
-      const leftOn = hasRcs && leftAct > 0.56 && r.fuel > 0;
-      const rightOn = hasRcs && rightAct > 0.56 && r.fuel > 0;
+      const hasRcs =
+        currentAct === "act3"
+          ? a.unlocked.includes("a3_th_rcs")
+          : a.unlocked.includes("th_rcs_light") || a.unlocked.includes("th_rcs_full");
+      const rcsPower =
+        currentAct === "act3"
+          ? hasRcs
+            ? 0.0044
+            : 0
+          : a.unlocked.includes("th_rcs_full")
+          ? 0.0048
+          : a.unlocked.includes("th_rcs_light")
+          ? 0.0024
+          : 0;
+
+      const hasFine =
+        currentAct === "act3"
+          ? a.unlocked.includes("a3_th_bay_hv")
+          : a.unlocked.includes("th_fine_light") || a.unlocked.includes("th_fine_full");
+
+      const mainOn = mainAct > 0.5 && r.fuel > 0;
+      const leftOn = hasRcs && leftAct > 0.55 && r.fuel > 0;
+      const rightOn = hasRcs && rightAct > 0.55 && r.fuel > 0;
 
       r.thrust = { main: mainOn, left: leftOn, right: rightOn };
 
-      r.vy += 0.04;
+      r.vy += 0.036;
       r.vx += wind * 0.16;
 
       if (mainOn) {
-        const force = hasFineThrust ? 0.045 + mainAct * 0.036 : 0.075;
+        const force = hasFine ? 0.052 + mainAct * 0.044 : 0.088;
         r.vy -= Math.cos(r.angle) * force;
         r.vx += Math.sin(r.angle) * force;
-        r.fuel = Math.max(0, r.fuel - 0.18);
+        r.fuel = Math.max(0, r.fuel - 0.15);
         if (Math.random() < 0.65) {
           r.sparks.push({
             x: r.x,
@@ -469,12 +675,17 @@
       }
 
       if (leftOn) {
-        r.angVel += 0.004;
+        r.angVel += rcsPower;
         r.fuel = Math.max(0, r.fuel - 0.05);
       }
       if (rightOn) {
-        r.angVel -= 0.004;
+        r.angVel -= rcsPower;
         r.fuel = Math.max(0, r.fuel - 0.05);
+      }
+
+      const env = sampleSurface(r.x);
+      if (env.isSea && r.y + 12 >= env.surfaceY) {
+        r.vx += env.current * 0.35;
       }
 
       r.angVel *= 0.965;
@@ -483,108 +694,221 @@
       r.y += r.vy;
       r.angle += r.angVel;
 
-      // Track if rover climbed above its initial altitude (smaller y = higher on canvas)
-      if (r.y < r.startY - 6) {
+      // In Act 3, excessive tilt in flight makes cargo fall out
+      if (currentAct === "act3" && r.cargo > 0 && r.spillCooldown === 0) {
+        const bayProtected = a.unlocked.includes("a3_th_bay_hv");
+        const bayLight = a.unlocked.includes("a3_th_bay_lt");
+        const tiltLimit = bayProtected ? 0.85 : bayLight ? 0.65 : 0.48;
+        if (Math.abs(r.angle) > tiltLimit) {
+          const lost = bayProtected ? 1 : 2;
+          r.cargo = Math.max(0, r.cargo - lost);
+          r.spillCooldown = 18;
+          for (let k = 0; k < 6; k++) {
+            r.sparks.push({
+              x: r.x,
+              y: r.y,
+              vx: (Math.random() - 0.5) * 3,
+              vy: 1.5 + Math.random() * 2,
+              life: 16,
+              color: "#7c8e50",
+            });
+          }
+        }
+      }
+
+      if (r.y < r.startY - 8) {
         r.climbedAboveStart = true;
       }
 
-      // Ceiling hit or timeout -> penalize heavily
-      if (r.y <= 10 || r.ticks > 750) {
+      if (r.y <= 8 || r.ticks > 850) {
         r.alive = false;
         r.crashed = true;
         r.fitness = 1;
         continue;
       }
 
-      const g = sampleTerrain(r.x);
-      if (r.y + 12 >= g.y) {
-        r.y = g.y - 12;
+      if (r.y + 12 >= env.surfaceY) {
+        r.y = env.surfaceY - 12;
         r.alive = false;
 
-        // Final altitude higher than initial altitude -> very low score
         if (r.y <= r.startY || r.climbedAboveStart) {
           r.crashed = true;
           r.fitness = 1;
           continue;
         }
 
-        const maxVy = hasFlexLegs ? 1.9 : 1.5;
-        const alignDiff = Math.abs(r.angle - g.slope);
-        const maxAlign = hasFlexLegs ? 0.72 : 0.45;
-
-        if (r.vy <= maxVy && alignDiff <= maxAlign) {
-          r.landed = true;
-          r.footAngle = g.slope;
-          const touchBonus = hasSoftTouch ? (maxVy - r.vy) * 160 : (maxVy - r.vy) * 90;
-          const fuelBonus = hasFuelSave ? r.fuel * 1.4 : r.fuel * 0.6;
-          r.fitness = Math.round(500 + touchBonus + fuelBonus);
-          onSafeLanding();
+        if (currentAct === "act3") {
+          resolveAct3Touchdown(r, env, a);
         } else {
-          r.crashed = true;
-          const descentProgress = Math.max(0, r.y - r.startY);
-          r.fitness = Math.round(
-            Math.max(2, descentProgress * 0.8 + Math.max(0, 140 - r.vy * 55 - alignDiff * 70))
-          );
-          for (let k = 0; k < 14; k++) {
-            r.sparks.push({
-              x: r.x,
-              y: r.y,
-              vx: (Math.random() - 0.5) * 4,
-              vy: -Math.random() * 3.2,
-              life: 20,
-              color: "#b84a39",
-            });
-          }
+          resolveAct1Touchdown(r, env, a);
         }
       } else {
-        // Reward descending toward ground; penalize hovering/climbing
         const descended = r.y - r.startY;
         if (descended <= 0 || r.climbedAboveStart) {
           r.fitness = 1;
         } else {
-          const levelBonus = hasLevelHull ? Math.max(0, 35 - Math.abs(r.angle) * 45) : 0;
+          const levelBonus =
+            currentAct === "act1" &&
+            (a.unlocked.includes("rw_level_light") || a.unlocked.includes("rw_level_full"))
+              ? Math.max(0, (1 - Math.min(1, Math.abs(r.angle))) * 40)
+              : 0;
           r.fitness = Math.round(descended * 0.65 + levelBonus);
         }
       }
     }
 
-    const ranked = [...rovers].sort((a, b) => b.fitness - a.fitness);
+    const ranked = [...rovers].sort((x, y) => y.fitness - x.fitness);
     if (ranked[0]?.trace) bestTrace = ranked[0].trace;
 
-    document.getElementById("m-alive").textContent = `${aliveCount}/${ROVER_COUNT}`;
-    document.getElementById("m-wind").textContent = `${(wind * 100).toFixed(1)} m/s`;
+    document.getElementById("m-alive").textContent = `${aliveCount}/${getRoverCount(a)}`;
+    updateEnvReadout();
 
     if (aliveCount === 0) {
       const top = ranked[0];
       if (top && top.fitness > 1) {
-        if (top.fitness >= state.best) {
-          state.best = top.fitness;
-          state.weights = cloneWeights(top.weights);
-        } else if (!state.weights) {
-          state.weights = cloneWeights(top.weights);
+        if (top.fitness >= a.best) {
+          a.best = top.fitness;
+          a.weights = cloneWeights(top.weights);
+        } else if (!a.weights) {
+          a.weights = cloneWeights(top.weights);
         }
       }
-      state.gen += 1;
-      saveState();
+      a.gen += 1;
+      saveStore();
       updateMetrics();
       spawnGen();
     }
   }
 
-  function onSafeLanding() {
-    state.landings += 1;
-    if (!state.act2Unlocked) {
-      state.act2Unlocked = true;
-      const b = document.getElementById("unlock-banner");
-      b.classList.remove("hidden");
-      setTimeout(() => b.classList.add("hidden"), 4500);
+  function resolveAct1Touchdown(r, env, a) {
+    const maxVy = a.unlocked.includes("th_legs_full")
+      ? 2.15
+      : a.unlocked.includes("th_legs_light")
+      ? 1.85
+      : 1.55;
+    const maxAlign = a.unlocked.includes("th_legs_full")
+      ? 0.8
+      : a.unlocked.includes("th_legs_light")
+      ? 0.62
+      : 0.46;
+    const alignDiff = Math.abs(r.angle - env.slope);
+    const softMult = a.unlocked.includes("rw_soft_full")
+      ? 180
+      : a.unlocked.includes("rw_soft_light")
+      ? 95
+      : 45;
+    const fuelMult = a.unlocked.includes("rw_fuel_full")
+      ? 1.5
+      : a.unlocked.includes("rw_fuel_light")
+      ? 0.75
+      : 0.25;
+
+    if (r.vy <= maxVy && alignDiff <= maxAlign) {
+      r.landed = true;
+      r.footAngle = env.slope;
+      r.fitness = Math.round(520 + (maxVy - r.vy) * softMult + r.fuel * fuelMult);
+      a.landings += 1;
+      if (a.landings >= LANDINGS_FOR_ACT2 && !store.act2Unlocked) {
+        store.act2Unlocked = true;
+        pausedByModal = true;
+        document.getElementById("unlock-modal").classList.remove("hidden");
+      }
+      saveStore();
+      updateMetrics();
+      renderActTabs();
+    } else {
+      r.crashed = true;
+      const descentProgress = Math.max(0, r.y - r.startY);
+      r.fitness = Math.round(
+        Math.max(2, descentProgress * 0.9 + Math.max(0, 160 - r.vy * 55 - alignDiff * 70))
+      );
+      spawnBurst(r.x, r.y, "#cf783c");
     }
-    saveState();
-    updateMetrics();
-    renderActTabs();
   }
 
-  // --- RENDER ARENA ---
+  function resolveAct3Touchdown(r, env, a) {
+    const hasFloat = a.unlocked.includes("a3_th_float");
+    const hasHeavyStruts = a.unlocked.includes("a3_th_strut_hv");
+    const hasLightStruts = a.unlocked.includes("a3_th_strut_lt");
+    const hasBayHv = a.unlocked.includes("a3_th_bay_hv");
+    const hasBayLt = a.unlocked.includes("a3_th_bay_lt");
+
+    const hasNoSink = a.unlocked.includes("a3_rw_nosink");
+    const softMult = a.unlocked.includes("a3_rw_soft_hv")
+      ? 170
+      : a.unlocked.includes("a3_rw_soft_lt")
+      ? 85
+      : 35;
+    const levelBonus = a.unlocked.includes("a3_rw_level")
+      ? Math.max(0, (1 - Math.abs(r.angle)) * 90)
+      : 0;
+    const cargoPerUnit = a.unlocked.includes("a3_rw_cargo_hv")
+      ? 55
+      : a.unlocked.includes("a3_rw_cargo_lt")
+      ? 25
+      : 10;
+
+    // Rough impact spills additional cargo
+    if (r.vy > 1.45) {
+      const impactLoss = hasBayHv ? 1 : hasBayLt ? 2 : 4;
+      r.cargo = Math.max(0, r.cargo - impactLoss);
+    }
+
+    // Sea without float hull sinks
+    if (env.isSea && !hasFloat) {
+      r.sunk = true;
+      r.cargo = 0;
+      r.fitness = hasNoSink ? 1 : 15;
+      spawnBurst(r.x, r.y, "#9e9382");
+      return;
+    }
+
+    const maxVy = hasHeavyStruts ? 2.1 : hasLightStruts ? 1.8 : 1.5;
+    const maxAlign = env.isSea ? 0.55 : hasHeavyStruts ? 0.82 : hasLightStruts ? 0.62 : 0.45;
+    const alignDiff = env.isSea ? Math.abs(r.angle) : Math.abs(r.angle - env.slope);
+
+    if (r.vy <= maxVy && alignDiff <= maxAlign) {
+      r.landed = true;
+      r.footAngle = env.isSea ? 0 : env.slope;
+      const isPerfect = r.cargo === INITIAL_CARGO;
+      r.perfect = isPerfect;
+
+      a.landings += 1;
+      if (isPerfect) a.perfectLandings += 1;
+
+      const baseScore = isPerfect ? 780 : 460;
+      const cargoScore = r.cargo * cargoPerUnit + (isPerfect ? 180 : 0);
+      const touchScore = (maxVy - r.vy) * softMult;
+      r.fitness = Math.round(baseScore + cargoScore + touchScore + levelBonus);
+
+      saveStore();
+      updateMetrics();
+    } else {
+      r.crashed = true;
+      r.cargo = Math.max(0, r.cargo - 3);
+      const descentProgress = Math.max(0, r.y - r.startY);
+      const crashFloor = hasNoSink ? 1 : 10;
+      r.fitness = Math.round(
+        Math.max(crashFloor, descentProgress * 0.7 + Math.max(0, 110 - r.vy * 45))
+      );
+      spawnBurst(r.x, r.y, "#cf783c");
+    }
+  }
+
+  function spawnBurst(x, y, color) {
+    for (let k = 0; k < 14; k++) {
+      rovers[0]?.sparks.push({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 4,
+        vy: -Math.random() * 3.2,
+        life: 20,
+        color,
+      });
+    }
+  }
+
+  // --- RENDERERS ---
   function renderArena() {
     arenaCtx.clearRect(0, 0, AW, AH);
 
@@ -597,12 +921,16 @@
       arenaCtx.stroke();
     }
 
+    const isSea =
+      currentAct === "act3" &&
+      (currentEnvName === "CALM SEA" || currentEnvName === "ROUGH SEA");
+
     arenaCtx.beginPath();
     arenaCtx.moveTo(0, AH);
     for (const p of terrain) arenaCtx.lineTo(p.x, p.y);
     arenaCtx.lineTo(AW, AH);
     arenaCtx.closePath();
-    arenaCtx.fillStyle = "#241e18";
+    arenaCtx.fillStyle = isSea ? "#1b2428" : "#241e18";
     arenaCtx.fill();
 
     arenaCtx.beginPath();
@@ -610,9 +938,15 @@
       if (idx === 0) arenaCtx.moveTo(p.x, p.y);
       else arenaCtx.lineTo(p.x, p.y);
     });
-    arenaCtx.strokeStyle = "#cf783c";
+    arenaCtx.strokeStyle = isSea ? "#7c8e50" : "#cf783c";
     arenaCtx.lineWidth = 2;
     arenaCtx.stroke();
+
+    // Environment badge in top-left of canvas
+    arenaCtx.font = "10px monospace";
+    arenaCtx.textAlign = "left";
+    arenaCtx.fillStyle = "#9e9382";
+    arenaCtx.fillText(currentEnvName, 12, 18);
 
     for (const r of rovers) {
       for (const s of r.sparks) {
@@ -626,7 +960,7 @@
 
       arenaCtx.save();
       arenaCtx.rotate(r.landed ? r.footAngle : r.angle);
-      arenaCtx.strokeStyle = r.landed ? "#7c8e50" : "#9e9382";
+      arenaCtx.strokeStyle = r.perfect ? "#7c8e50" : r.landed ? "#e7dec8" : "#9e9382";
       arenaCtx.lineWidth = 2;
       arenaCtx.beginPath();
       arenaCtx.moveTo(-6, 5);
@@ -637,7 +971,15 @@
       arenaCtx.restore();
 
       arenaCtx.rotate(r.angle);
-      arenaCtx.fillStyle = r.landed ? "#7c8e50" : r.id === 0 ? "#cf783c" : "#e7dec8";
+      arenaCtx.fillStyle = r.perfect
+        ? "#7c8e50"
+        : r.landed
+        ? "#e7dec8"
+        : r.sunk
+        ? "#696054"
+        : r.id === 0
+        ? "#cf783c"
+        : "#e7dec8";
       arenaCtx.fillRect(-8, -5, 16, 10);
 
       if (r.thrust.main && r.alive) {
@@ -651,168 +993,170 @@
       }
       arenaCtx.restore();
 
+      // Label above rover: cargo counter in Act 3, OK / R# in Act 1
       arenaCtx.font = "10px monospace";
       arenaCtx.textAlign = "center";
-      arenaCtx.fillStyle = r.landed ? "#7c8e50" : "#9e9382";
-      arenaCtx.fillText(r.landed ? "OK" : `R${r.id + 1}`, r.x, r.y - 13);
+      if (currentAct === "act3") {
+        const tag = r.perfect
+          ? `PERFECT ${r.cargo}/10`
+          : r.landed
+          ? `OK ${r.cargo}/10`
+          : r.sunk
+          ? "SUNK"
+          : `${r.cargo}/10`;
+        arenaCtx.fillStyle = r.perfect ? "#7c8e50" : r.sunk ? "#696054" : "#e7dec8";
+        arenaCtx.fillText(tag, r.x, r.y - 14);
+      } else {
+        arenaCtx.fillStyle = r.landed ? "#7c8e50" : "#9e9382";
+        arenaCtx.fillText(r.landed ? "OK" : `R${r.id + 1}`, r.x, r.y - 13);
+      }
     }
   }
 
-  // --- RENDER NEURAL NETWORK (SUPPORTS 1 OR 2 HIDDEN LAYERS) ---
   function renderNetwork() {
+    const a = actState();
     const nw = netCanvas.width;
     const nh = netCanvas.height;
     netCtx.clearRect(0, 0, nw, nh);
 
-    const w = ensureWeights();
-    const inCount = state.slots.length;
-    const h1Count = w.h1Count;
-    const h2Count = w.h2Count;
+    const w = ensureWeights(a);
+    const uSlots = getUnlockedSlotCount(a);
+    const sizes = w.sizes;
 
-    const xCols = h2Count > 0 ? [70, nw * 0.36, nw * 0.64, nw - 125] : [75, nw * 0.5, nw - 125];
+    const totalCols = sizes.length + 2;
+    const xCols = Array.from({ length: totalCols }, (_, idx) => {
+      if (idx === 0) return 64;
+      if (idx === totalCols - 1) return nw - 118;
+      const span = nw - 182;
+      return 64 + (span / (totalCols - 1)) * idx;
+    });
+
     const yRows = (count) =>
       Array.from({ length: count }, (_, idx) => ((idx + 1) / (count + 1)) * nh);
 
-    const inY = yRows(inCount);
-    const h1Y = yRows(h1Count);
-    const h2Y = h2Count > 0 ? yRows(h2Count) : [];
+    const inY = yRows(MAX_SLOTS);
+    const hiddenY = sizes.map((cnt) => yRows(cnt));
+    const outX = xCols[totalCols - 1];
     const outY = yRows(OUT_COUNT);
 
-    // Input -> H1
-    for (let i = 0; i < h1Count; i++) {
-      for (let s = 0; s < inCount; s++) {
+    // Input -> First hidden
+    for (let i = 0; i < sizes[0]; i++) {
+      for (let s = 0; s < uSlots; s++) {
+        if (!a.slots[s]) continue;
         const val = w.w1[i]?.[s] ?? 0;
         netCtx.strokeStyle =
           val >= 0
             ? `rgba(207, 120, 60, ${Math.min(0.8, Math.abs(val) * 0.6)})`
-            : `rgba(184, 74, 57, ${Math.min(0.8, Math.abs(val) * 0.6)})`;
-        netCtx.lineWidth = Math.max(1, Math.min(2.8, Math.abs(val) * 2));
+            : `rgba(158, 147, 130, ${Math.min(0.55, Math.abs(val) * 0.45)})`;
+        netCtx.lineWidth = Math.max(1, Math.min(2.5, Math.abs(val) * 2));
         netCtx.beginPath();
         netCtx.moveTo(xCols[0], inY[s]);
-        netCtx.lineTo(xCols[1], h1Y[i]);
+        netCtx.lineTo(xCols[1], hiddenY[0][i]);
         netCtx.stroke();
       }
     }
 
-    if (h2Count > 0) {
-      // H1 -> H2
-      for (let j = 0; j < h2Count; j++) {
-        for (let i = 0; i < h1Count; i++) {
-          const val = w.w2[j]?.[i] ?? 0;
+    // Hidden -> Hidden
+    for (let t = 0; t < w.wHidden.length; t++) {
+      const fromY = hiddenY[t];
+      const toY = hiddenY[t + 1];
+      for (let j = 0; j < toY.length; j++) {
+        for (let i = 0; i < fromY.length; i++) {
+          const val = w.wHidden[t][j]?.[i] ?? 0;
           netCtx.strokeStyle =
             val >= 0
               ? `rgba(231, 222, 200, ${Math.min(0.65, Math.abs(val) * 0.55)})`
-              : `rgba(184, 74, 57, ${Math.min(0.75, Math.abs(val) * 0.6)})`;
-          netCtx.lineWidth = Math.max(1, Math.min(2.6, Math.abs(val) * 2));
+              : `rgba(207, 120, 60, ${Math.min(0.65, Math.abs(val) * 0.55)})`;
+          netCtx.lineWidth = Math.max(1, Math.min(2.4, Math.abs(val) * 2));
           netCtx.beginPath();
-          netCtx.moveTo(xCols[1], h1Y[i]);
-          netCtx.lineTo(xCols[2], h2Y[j]);
-          netCtx.stroke();
-        }
-      }
-      // H2 -> Out
-      for (let o = 0; o < OUT_COUNT; o++) {
-        for (let j = 0; j < h2Count; j++) {
-          const val = w.w3[o]?.[j] ?? 0;
-          netCtx.strokeStyle =
-            val >= 0
-              ? `rgba(124, 142, 80, ${Math.min(0.85, Math.abs(val) * 0.65)})`
-              : `rgba(184, 74, 57, ${Math.min(0.85, Math.abs(val) * 0.65)})`;
-          netCtx.lineWidth = Math.max(1, Math.min(2.8, Math.abs(val) * 2));
-          netCtx.beginPath();
-          netCtx.moveTo(xCols[2], h2Y[j]);
-          netCtx.lineTo(xCols[3], outY[o]);
-          netCtx.stroke();
-        }
-      }
-    } else {
-      // H1 -> Out directly
-      for (let o = 0; o < OUT_COUNT; o++) {
-        for (let i = 0; i < h1Count; i++) {
-          const val = w.w3[o]?.[i] ?? 0;
-          netCtx.strokeStyle =
-            val >= 0
-              ? `rgba(124, 142, 80, ${Math.min(0.85, Math.abs(val) * 0.65)})`
-              : `rgba(184, 74, 57, ${Math.min(0.85, Math.abs(val) * 0.65)})`;
-          netCtx.lineWidth = Math.max(1, Math.min(2.8, Math.abs(val) * 2));
-          netCtx.beginPath();
-          netCtx.moveTo(xCols[1], h1Y[i]);
-          netCtx.lineTo(xCols[2], outY[o]);
+          netCtx.moveTo(xCols[t + 1], fromY[i]);
+          netCtx.lineTo(xCols[t + 2], toY[j]);
           netCtx.stroke();
         }
       }
     }
 
-    const outColX = h2Count > 0 ? xCols[3] : xCols[2];
+    // Last hidden -> Output
+    const lastColX = xCols[sizes.length];
+    const lastY = hiddenY[hiddenY.length - 1];
+    for (let o = 0; o < OUT_COUNT; o++) {
+      for (let idx = 0; idx < lastY.length; idx++) {
+        const val = w.wOut[o]?.[idx] ?? 0;
+        netCtx.strokeStyle =
+          val >= 0
+            ? `rgba(124, 142, 80, ${Math.min(0.85, Math.abs(val) * 0.65)})`
+            : `rgba(207, 120, 60, ${Math.min(0.65, Math.abs(val) * 0.55)})`;
+        netCtx.lineWidth = Math.max(1, Math.min(2.5, Math.abs(val) * 2));
+        netCtx.beginPath();
+        netCtx.moveTo(lastColX, lastY[idx]);
+        netCtx.lineTo(outX, outY[o]);
+        netCtx.stroke();
+      }
+    }
 
     netCtx.font = "10px monospace";
     inY.forEach((y, s) => {
-      const v = bestTrace?.inputs?.[s] ?? 0;
+      const hasIn = s < uSlots && Boolean(a.slots[s]);
+      const v = bestTrace?.slotValues?.[s] ?? 0;
+
       netCtx.fillStyle = "#1d1a16";
-      netCtx.strokeStyle = "#cf783c";
+      netCtx.strokeStyle = hasIn ? "#cf783c" : "#564d42";
       netCtx.lineWidth = 1.5;
       netCtx.beginPath();
-      netCtx.arc(xCols[0], y, 6.5, 0, Math.PI * 2);
+      netCtx.arc(xCols[0], y, 6, 0, Math.PI * 2);
       netCtx.fill();
       netCtx.stroke();
 
-      netCtx.fillStyle = "#9e9382";
-      netCtx.textAlign = "left";
-      netCtx.fillText(v.toFixed(2), xCols[0] + 10, y + 3);
+      if (hasIn) {
+        netCtx.fillStyle = "#9e9382";
+        netCtx.textAlign = "left";
+        netCtx.fillText(v.toFixed(2), xCols[0] + 9, y + 3);
+      }
     });
 
-    h1Y.forEach((y, i) => {
-      const act = bestTrace?.h1?.[i] ?? 0;
-      netCtx.fillStyle = act > 0 ? "rgba(207, 120, 60, 0.35)" : "#1d1a16";
-      netCtx.strokeStyle = "#e7dec8";
-      netCtx.lineWidth = 1.5;
-      netCtx.beginPath();
-      netCtx.arc(xCols[1], y, 7, 0, Math.PI * 2);
-      netCtx.fill();
-      netCtx.stroke();
-    });
-
-    if (h2Count > 0) {
-      h2Y.forEach((y, j) => {
-        const act = bestTrace?.h2?.[j] ?? 0;
-        netCtx.fillStyle = act > 0 ? "rgba(124, 142, 80, 0.35)" : "#1d1a16";
+    hiddenY.forEach((yArr, t) => {
+      const acts = bestTrace?.layerActs?.[t] || [];
+      yArr.forEach((y, idx) => {
+        const act = acts[idx] ?? 0;
+        netCtx.fillStyle = act > 0 ? "rgba(207, 120, 60, 0.35)" : "#1d1a16";
         netCtx.strokeStyle = "#e7dec8";
         netCtx.lineWidth = 1.5;
         netCtx.beginPath();
-        netCtx.arc(xCols[2], y, 7, 0, Math.PI * 2);
+        netCtx.arc(xCols[t + 1], y, 6.5, 0, Math.PI * 2);
         netCtx.fill();
         netCtx.stroke();
       });
-    }
+    });
 
     const outLabels = ["MAIN", "LEFT", "RIGHT"];
     outY.forEach((y, o) => {
       const act = bestTrace?.outputs?.[o] ?? 0;
-      const firing = act > 0.54;
+      const firing = act > 0.5;
       netCtx.fillStyle = firing ? "#cf783c" : "#1d1a16";
       netCtx.strokeStyle = firing ? "#cf783c" : "#696054";
       netCtx.lineWidth = 1.5;
       netCtx.beginPath();
-      netCtx.arc(outColX, y, 7.5, 0, Math.PI * 2);
+      netCtx.arc(outX, y, 7, 0, Math.PI * 2);
       netCtx.fill();
       netCtx.stroke();
 
       netCtx.fillStyle = firing ? "#e7dec8" : "#9e9382";
       netCtx.textAlign = "left";
-      netCtx.fillText(`${outLabels[o]} (${(act * 100).toFixed(0)}%)`, outColX + 12, y + 3);
+      netCtx.fillText(`${outLabels[o]} (${(act * 100).toFixed(0)}%)`, outX + 11, y + 3);
     });
 
-    document.getElementById(
-      "net-arch"
-    ).textContent = `${inCount} IN · ${h1Count} H1 · ${h2Count} H2 · ${OUT_COUNT} OUT`;
+    const parts = [`${getAssignedSlotCount(a)} IN`, ...sizes.map((n, i) => `${n} H${i + 1}`), `${OUT_COUNT} OUT`];
+    document.getElementById("net-arch").textContent = parts.join(" · ");
   }
 
   // --- UI RENDERERS ---
   function renderRouting() {
-    syncSlots();
-    const activeCount = getSlotCount();
-    const unlockedIds = getUnlockedInputIds();
-    document.getElementById("slot-counter").textContent = `${activeCount} / ${MAX_SLOTS}`;
+    const a = actState();
+    const uSlots = getUnlockedSlotCount(a);
+    const assigned = getAssignedSlotCount(a);
+    const unlockedIds = getUnlockedSensorIds(a);
+    const catalog = getActiveSensorCatalog();
+    document.getElementById("slot-counter").textContent = `${assigned} / ${uSlots}`;
 
     const list = document.getElementById("routing-list");
     list.innerHTML = "";
@@ -821,23 +1165,33 @@
       const sel = document.createElement("select");
       sel.className = "routing-select";
 
-      if (s < activeCount) {
-        const currentId = state.slots[s];
-        const usedElsewhere = new Set(state.slots.filter((_id, idx) => idx !== s));
+      if (s < uSlots) {
+        const cur = a.slots[s] || "";
+        const usedElsewhere = new Set(a.slots.filter((id, idx) => idx !== s && Boolean(id)));
+
+        const emptyOpt = document.createElement("option");
+        emptyOpt.value = "";
+        emptyOpt.textContent = "— EMPTY —";
+        if (!cur) emptyOpt.selected = true;
+        sel.appendChild(emptyOpt);
 
         unlockedIds.forEach((id) => {
-          if (id !== currentId && usedElsewhere.has(id)) return;
+          if (!catalog[id]) return;
+          if (id !== cur && usedElsewhere.has(id)) return;
           const opt = document.createElement("option");
           opt.value = id;
-          opt.textContent = INPUTS[id].label;
-          if (id === currentId) opt.selected = true;
+          opt.textContent = catalog[id].label;
+          if (id === cur) opt.selected = true;
           sel.appendChild(opt);
         });
 
+        if (!cur) sel.classList.add("empty-slot");
+
         sel.addEventListener("change", () => {
-          state.slots[s] = sel.value;
+          a.slots[s] = sel.value || null;
           resetSlotWeights(s);
-          saveState();
+          saveStore();
+          renderRouting();
           spawnGen();
         });
       } else {
@@ -852,10 +1206,12 @@
   }
 
   function renderTree() {
+    const a = actState();
+    const cols = getActiveColumns();
     const grid = document.getElementById("tree-grid");
     grid.innerHTML = "";
 
-    for (const col of COLUMNS) {
+    for (const col of cols) {
       const colEl = document.createElement("div");
       colEl.className = "tree-col";
 
@@ -865,8 +1221,8 @@
       colEl.appendChild(titleEl);
 
       col.items.forEach((item, idx) => {
-        const done = state.unlocked.includes(item.id);
-        const prevDone = idx === 0 || state.unlocked.includes(col.items[idx - 1].id);
+        const done = a.unlocked.includes(item.id);
+        const prevDone = !col.sequential || idx === 0 || a.unlocked.includes(col.items[idx - 1].id);
         const ready = !done && prevDone;
 
         const card = document.createElement("div");
@@ -874,16 +1230,16 @@
         if (done) card.classList.add("done");
         else if (ready) {
           card.classList.add("ready");
-          if (state.tokenReady) card.classList.add("can-buy");
+          if (a.tokenReady) card.classList.add("can-buy");
         } else card.classList.add("locked");
 
         const status = done
           ? "ACTIVE"
           : ready
-          ? state.tokenReady
+          ? a.tokenReady
             ? "UPGRADE"
-            : `${Math.ceil(state.cooldown)}s`
-          : `T${idx + 1}`;
+            : `${Math.ceil(a.cooldown)}s`
+          : `#${idx + 1}`;
 
         card.innerHTML = `
           <div class="upg-head">
@@ -894,7 +1250,7 @@
           <div class="upg-desc">${item.desc}</div>
         `;
 
-        if (ready && state.tokenReady) {
+        if (ready && a.tokenReady) {
           card.addEventListener("click", () => buyUpgrade(item.id));
         }
         colEl.appendChild(card);
@@ -905,13 +1261,14 @@
   }
 
   function buyUpgrade(id) {
-    if (!state.tokenReady || state.unlocked.includes(id)) return;
-    state.unlocked.push(id);
-    state.tokenReady = false;
-    state.cooldown = COOLDOWN_SEC;
+    const a = actState();
+    if (!a.tokenReady || a.unlocked.includes(id)) return;
+    a.unlocked.push(id);
+    a.tokenReady = false;
+    a.cooldown = COOLDOWN_SEC;
 
-    ensureWeights();
-    saveState();
+    ensureWeights(a);
+    saveStore();
 
     updateTokenUI();
     renderRouting();
@@ -920,21 +1277,36 @@
   }
 
   function updateTokenUI() {
+    const a = actState();
     const btn = document.getElementById("token-btn");
     const lbl = document.getElementById("token-label");
-    if (state.tokenReady) {
+    if (a.tokenReady) {
       btn.classList.add("ready");
       lbl.textContent = "UPGRADE";
     } else {
       btn.classList.remove("ready");
-      lbl.textContent = `${Math.ceil(state.cooldown)}s`;
+      lbl.textContent = `${Math.ceil(a.cooldown)}s`;
     }
   }
 
+  function updateEnvReadout() {
+    document.getElementById("m-wind").textContent = `${(wind * 100).toFixed(1)} m/s`;
+  }
+
   function updateMetrics() {
-    document.getElementById("m-gen").textContent = String(state.gen).padStart(3, "0");
-    document.getElementById("m-best").textContent = state.best;
-    document.getElementById("m-landings").textContent = state.landings;
+    const a = actState();
+    document.getElementById("m-gen").textContent = String(a.gen).padStart(3, "0");
+    document.getElementById("m-best").textContent = a.best;
+
+    const statLabel = document.getElementById("m-stat-label");
+    const statVal = document.getElementById("m-stat-val");
+    if (currentAct === "act3") {
+      statLabel.textContent = "PERFECT";
+      statVal.textContent = `${a.perfectLandings} / ${a.landings}`;
+    } else {
+      statLabel.textContent = "LANDINGS";
+      statVal.textContent = `${a.landings} / ${LANDINGS_FOR_ACT2}`;
+    }
   }
 
   function renderActTabs() {
@@ -942,46 +1314,69 @@
     const t2 = document.getElementById("tab-act2");
     const t3 = document.getElementById("tab-act3");
 
-    t2.disabled = !state.act2Unlocked;
-    t2.classList.toggle("locked", !state.act2Unlocked);
-    t2.classList.toggle("unlocked", state.act2Unlocked);
+    t2.disabled = !store.act2Unlocked;
+    t2.classList.toggle("locked", !store.act2Unlocked);
+    t2.classList.toggle("unlocked", store.act2Unlocked);
 
-    t3.disabled = !state.act3Unlocked;
-    t3.classList.toggle("locked", !state.act3Unlocked);
-    t3.classList.toggle("unlocked", state.act3Unlocked);
+    t3.disabled = !store.act3Unlocked;
+    t3.classList.toggle("locked", !store.act3Unlocked);
+    t3.classList.toggle("unlocked", store.act3Unlocked);
 
     [t1, t2, t3].forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.act === currentAct);
     });
 
-    const mainGrid = document.querySelector(".main-grid");
+    const mainGrid = document.getElementById("main-grid");
     const stage = document.getElementById("act-stage");
 
-    if (currentAct === "act1") {
+    if (currentAct === "act1" || currentAct === "act3") {
       mainGrid.classList.remove("hidden");
       stage.classList.add("hidden");
     } else {
       mainGrid.classList.add("hidden");
       stage.classList.remove("hidden");
-      document.getElementById("stage-code").textContent =
-        currentAct === "act2" ? "ACT 2" : "ACT 3";
-      document.getElementById("stage-title").textContent =
-        currentAct === "act2" ? "RESOURCE BASIN" : "EARTH RETURN";
+      document.getElementById("stage-code").textContent = "ACT 2";
+      document.getElementById("stage-title").textContent = "RESOURCE BASIN";
     }
+  }
+
+  function switchAct(nextAct) {
+    if (nextAct === "act2" && !store.act2Unlocked) return;
+    if (nextAct === "act3" && !store.act3Unlocked) return;
+    currentAct = nextAct;
+    pausedByModal = false;
+    document.getElementById("unlock-modal").classList.add("hidden");
+
+    const a = actState(nextAct);
+    ensureWeights(a);
+    bestTrace = null;
+    updateTokenUI();
+    updateMetrics();
+    renderRouting();
+    renderTree();
+    renderActTabs();
+    spawnGen();
   }
 
   // --- EVENTS & LOOP ---
   document.querySelectorAll(".act-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.disabled) return;
-      currentAct = btn.dataset.act;
-      renderActTabs();
+      switchAct(btn.dataset.act);
     });
   });
 
   document.getElementById("return-act1-btn").addEventListener("click", () => {
-    currentAct = "act1";
-    renderActTabs();
+    switchAct("act1");
+  });
+
+  document.getElementById("stay-act1-btn").addEventListener("click", () => {
+    pausedByModal = false;
+    document.getElementById("unlock-modal").classList.add("hidden");
+  });
+
+  document.getElementById("go-act2-btn").addEventListener("click", () => {
+    switchAct("act2");
   });
 
   document.querySelectorAll(".speed-btn").forEach((btn) => {
@@ -993,10 +1388,9 @@
   });
 
   document.getElementById("reset-btn").addEventListener("click", () => {
-    localStorage.removeItem(SAVE_KEY);
-    state = defaultState();
-    currentAct = "act1";
-    buildTerrain();
+    store.acts[currentAct] = createActState();
+    saveStore();
+    bestTrace = null;
     updateTokenUI();
     updateMetrics();
     renderRouting();
@@ -1012,16 +1406,17 @@
     const dt = Math.min(0.1, (now - prevTime) / 1000);
     prevTime = now;
 
-    if (!state.tokenReady) {
-      state.cooldown -= dt;
-      if (state.cooldown <= 0) {
-        state.cooldown = 0;
-        state.tokenReady = true;
-        saveState();
+    const a = actState();
+    if (!a.tokenReady && !pausedByModal) {
+      a.cooldown -= dt;
+      if (a.cooldown <= 0) {
+        a.cooldown = 0;
+        a.tokenReady = true;
+        saveStore();
         updateTokenUI();
         renderTree();
       } else {
-        const sec = Math.ceil(state.cooldown);
+        const sec = Math.ceil(a.cooldown);
         if (sec !== lastSec) {
           lastSec = sec;
           updateTokenUI();
@@ -1030,7 +1425,7 @@
       }
     }
 
-    if (currentAct === "act1") {
+    if ((currentAct === "act1" || currentAct === "act3") && !pausedByModal) {
       for (let i = 0; i < speed; i++) stepSim();
       renderArena();
       renderNetwork();
@@ -1039,7 +1434,7 @@
     requestAnimationFrame(tick);
   }
 
-  buildTerrain();
+  buildSurface();
   updateTokenUI();
   updateMetrics();
   renderRouting();
