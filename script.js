@@ -1,5 +1,5 @@
 (() => {
-  const SAVE_KEY = "rover_evo_save_v10";
+  const SAVE_KEY = "rover_evo_save_v11";
   const COOLDOWN_SEC = 0.5;
   const MAX_SLOTS = 6;
   const OUT_COUNT = 3;
@@ -175,11 +175,11 @@
       sequential: true,
       items: [
         { id: "a2_th_drive", name: "Drive Wheels", desc: "Steady forward/back drive." },
-        { id: "a2_th_hop", name: "Hop Thruster", desc: "Jump over pits & hills." },
+        { id: "a2_th_hop", name: "Hop Thruster", desc: "Short hop over pits & hills." },
         { id: "a2_th_susp", name: "Suspension", desc: "Smooths hills & pit lips." },
-        { id: "a2_th_guard", name: "Pit Guard", desc: "Extra lift near pit edges." },
+        { id: "a2_th_guard", name: "Pit Guard", desc: "Short lift near pit edges." },
         { id: "a2_th_nav", name: "Border Reversal", desc: "Turns back near map edges." },
-        { id: "a2_th_boost", name: "Overdrive", desc: "Higher speed & hop power." },
+        { id: "a2_th_boost", name: "Overdrive", desc: "Higher speed & hop reach." },
       ],
     },
     {
@@ -294,7 +294,7 @@
 
   const createRootStore = () => ({
     act2Unlocked: false,
-    act3Unlocked: true,
+    act3Unlocked: false,
     acts: {
       act1: createActState(),
       act2: createActState(),
@@ -315,7 +315,7 @@
       const parsed = JSON.parse(raw);
       return {
         act2Unlocked: Boolean(parsed.act2Unlocked),
-        act3Unlocked: true,
+        act3Unlocked: Boolean(parsed.act3Unlocked),
         acts: {
           act1: { ...createActState(), ...(parsed.acts?.act1 || {}) },
           act2: { ...createActState(), ...(parsed.acts?.act2 || {}) },
@@ -652,16 +652,11 @@
     const step = AW / segs;
 
     if (currentAct === "act2") {
-      // Small pit with smooth borders containing 3 resources inside
       shallowResourcePit = { x1: 215, x2: 295, depth: 26 };
-
-      // Bottomless pits (falling into them drops into the abyss like sinking)
       bottomlessPits = [
         { x1: 385, x2: 422 },
         { x1: 685, x2: 724 },
       ];
-
-      // Smooth low hills/mountains (cosine profile, gentle slopes)
       smoothHills = [
         { x1: 115, x2: 185, height: 24 },
         { x1: 480, x2: 565, height: 30 },
@@ -673,7 +668,6 @@
         const baseY = AH - 74 + Math.sin(i * 0.14) * 5;
         let y = baseY;
 
-        // Smooth hill bump (cosine bell)
         for (const h of smoothHills) {
           if (x >= h.x1 && x <= h.x2) {
             const u = (x - h.x1) / (h.x2 - h.x1);
@@ -681,13 +675,11 @@
           }
         }
 
-        // Smooth-bordered small resource pit
         if (x >= shallowResourcePit.x1 && x <= shallowResourcePit.x2) {
           const u = (x - shallowResourcePit.x1) / (shallowResourcePit.x2 - shallowResourcePit.x1);
           y += shallowResourcePit.depth * 0.5 * (1 - Math.cos(u * Math.PI * 2));
         }
 
-        // Bottomless pit drop-off
         for (const p of bottomlessPits) {
           if (x >= p.x1 && x <= p.x2) {
             const u = (x - p.x1) / (p.x2 - p.x1);
@@ -701,7 +693,7 @@
       // 14 resources total: 3 inside the smooth pit + 11 along safe basin ground
       const spotXs = [
         65, 148,
-        233, 255, 277, // 3 inside the smooth pit
+        233, 255, 277,
         335, 452, 522, 595, 645, 745, 798, 848, 886,
       ];
 
@@ -711,7 +703,6 @@
           id: idx,
           x: rx,
           y: s.surfaceY - 10,
-          collected: false,
         };
       });
       return;
@@ -826,6 +817,7 @@
         angVel: 0,
         fuel: 100,
         cargo: currentAct === "act3" ? INITIAL_ACT3_CARGO : 0,
+        collectedIds: new Set(), // logical resource collection per rover
         spillCooldown: 0,
         alive: true,
         landed: false,
@@ -908,7 +900,6 @@
       if (r.spillCooldown > 0) r.spillCooldown--;
       if (r.turnCooldown > 0) r.turnCooldown--;
 
-      // Sinking in Act 3 sea or falling into a bottomless pit in Act 2
       if (r.sunk && r.y < AH - 8) {
         r.y += 0.55;
         r.angle += 0.012;
@@ -972,7 +963,6 @@
     const roamMult = a.unlocked.includes("a2_rw_roam") ? 0.36 : 0.16;
     const haulBonus = a.unlocked.includes("a2_rw_haul") ? r.cargo * r.cargo * 6 : 0;
 
-    // Outputs: [0] = hop/thrust, [1] = steer/reverse bias, [2] = cruise/advance
     const hopOut = trace.outputs[0];
     const turnOut = trace.outputs[1];
     const moveOut = trace.outputs[2];
@@ -980,14 +970,13 @@
     const accel = (hasBoost ? 0.16 : hasDrive ? 0.11 : 0.07) * (hasSusp ? 1.12 : 1.0);
     const maxSpeed = hasBoost ? 2.5 : hasDrive ? 1.9 : 1.35;
 
-    // Reverse direction if requested or when Border Reversal triggers near edges
     const nearLeft = r.x <= 42;
     const nearRight = r.x >= AW - 42;
     if (hasNav && r.turnCooldown === 0 && ((nearLeft && r.dir < 0) || (nearRight && r.dir > 0))) {
       r.dir *= -1;
       r.turnCooldown = 25;
       r.vx = r.dir * 0.9;
-      if (hasHop && r.fuel > 0) r.vy = Math.min(r.vy, -2.4);
+      if (hasHop && r.fuel > 0) r.vy = Math.min(r.vy, -1.8);
     } else if (r.turnCooldown === 0 && turnOut > 0.72) {
       r.dir *= -1;
       r.turnCooldown = 22;
@@ -1003,13 +992,13 @@
     const env = sampleSurface(r.x);
     const grounded = !env.inBottomlessPit && r.y + 12 >= env.surfaceY - 2;
 
-    // Auto-hop assist over small hills/pit lips when Hop Thruster is active
-    const nearPitEdge = env.nearestPitDist > 0.55 && grounded;
-    const uphill = r.vx * env.slope < -0.06 && grounded;
-    const wantsHop = hopOut > 0.54 || (hasGuard && nearPitEdge) || (hasHop && uphill);
+    // Lower, shorter hops so pits stay risky to clear
+    const nearPitEdge = env.nearestPitDist > 0.75 && grounded;
+    const uphill = r.vx * env.slope < -0.09 && grounded;
+    const wantsHop = hopOut > 0.62 || (hasGuard && nearPitEdge) || (hasHop && uphill);
 
     if (wantsHop && grounded && r.fuel > 0) {
-      const hopForce = hasHop ? (hasBoost ? 4.5 : 3.65) : 1.6;
+      const hopForce = hasHop ? (hasBoost ? 3.15 : 2.55) : 1.35;
       r.vy = -hopForce;
       r.fuel = Math.max(0, r.fuel - 0.65);
       r.thrust.main = true;
@@ -1017,7 +1006,7 @@
       r.thrust.main = false;
     }
 
-    r.vy += 0.15;
+    r.vy += 0.21;
     r.y += r.vy;
 
     const targetAngle = grounded
@@ -1025,18 +1014,17 @@
       : r.vx * 0.1;
     r.angle += (targetAngle - r.angle) * 0.25;
 
-    // Collect resources on ground / inside the smooth pit
+    // Logical per-rover resource collection (never hides nodes for other rovers)
     const pickupRadius = 21;
     for (const res of resources) {
-      if (res.collected) continue;
+      if (r.collectedIds.has(res.id)) continue;
       if (Math.hypot(res.x - r.x, res.y - r.y) <= pickupRadius) {
-        res.collected = true;
-        r.cargo = Math.min(CARGO_FOR_ACT3, r.cargo + 1);
+        r.collectedIds.add(res.id);
+        r.cargo = Math.min(CARGO_FOR_ACT3, r.collectedIds.size);
         checkAct2CargoMilestone(a, r.cargo);
       }
     }
 
-    // Bottomless pit check: drops into the abyss and ends the run (like sunk in Act 3)
     if (env.inBottomlessPit && r.y + 12 >= env.surfaceY - 2) {
       r.alive = false;
       r.pitFall = true;
@@ -1428,10 +1416,9 @@
     arenaCtx.lineWidth = 2;
     arenaCtx.stroke();
 
-    // Draw Act 2 resource nodes
+    // Draw all resource nodes (each rover tracks collection logically)
     if (currentAct === "act2") {
       for (const res of resources) {
-        if (res.collected) continue;
         arenaCtx.fillStyle = "#7c8e50";
         arenaCtx.beginPath();
         arenaCtx.arc(res.x, res.y, 4.5, 0, Math.PI * 2);
