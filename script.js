@@ -1,17 +1,17 @@
 (() => {
-  const SAVE_KEY = "rover_evo_save_v8";
+  const SAVE_KEY = "rover_evo_save_v10";
   const COOLDOWN_SEC = 0.5;
   const MAX_SLOTS = 6;
   const OUT_COUNT = 3;
   const LANDINGS_FOR_ACT2 = 5;
   const CARGO_FOR_ACT3 = 10;
   const PERFECT_FOR_ACT3_COMPLETE = 5;
-  const INITIAL_CARGO = 10;
+  const INITIAL_ACT3_CARGO = 10;
 
-  // Strict thresholds for a true Perfect Landing in Act 3
   const PERFECT_MAX_VY = 1.15;
   const PERFECT_MAX_ALIGN = 0.28;
 
+  // --- SENSORS PER ACT ---
   const ACT1_SENSORS = {
     v_velocity: {
       label: "V-VELOCITY",
@@ -36,6 +36,33 @@
     slope_angle: {
       label: "SLOPE ANGLE",
       read: (_r, env) => Math.max(-1, Math.min(1, env.slope / 0.65)),
+    },
+  };
+
+  const ACT2_SENSORS = {
+    pos_x: {
+      label: "POS X",
+      read: (r, env) => (r.x / env.width) * 2 - 1,
+    },
+    pit_prox: {
+      label: "PIT PROX",
+      read: (r, env) => env.nearestPitDist,
+    },
+    wall_prox: {
+      label: "WALL PROX",
+      read: (r, env) => env.nearestWallDist,
+    },
+    cargo_load: {
+      label: "CARGO LOAD",
+      read: (r) => Math.min(1, r.cargo / CARGO_FOR_ACT3),
+    },
+    tilt_angle: {
+      label: "TILT ANGLE",
+      read: (r) => Math.max(-1, Math.min(1, r.angle / 1.0)),
+    },
+    wheel_speed: {
+      label: "WHEEL SPEED",
+      read: (r) => Math.max(-1, Math.min(1, r.vx / 2.6)),
     },
   };
 
@@ -66,6 +93,7 @@
     },
   };
 
+  // --- 4 COLUMNS x 6 UPGRADES PER ACT ---
   const ACT1_COLUMNS = [
     {
       title: "BRAIN",
@@ -113,6 +141,57 @@
         { id: "rw_level_full", name: "Level Bonus (Full)", desc: "High upright bonus." },
         { id: "rw_fuel_light", name: "Fuel Bonus (Light)", desc: "Small saved-fuel bonus." },
         { id: "rw_fuel_full", name: "Fuel Bonus (Full)", desc: "High saved-fuel bonus." },
+      ],
+    },
+  ];
+
+  const ACT2_COLUMNS = [
+    {
+      title: "BRAIN",
+      sequential: true,
+      items: [
+        { id: "a2_br_1", name: "+2 Slots, +1 L1", desc: "2 input slots, 2 L1 nodes." },
+        { id: "a2_br_2", name: "+2 Rovers", desc: "3 simultaneous rovers." },
+        { id: "a2_br_3", name: "+2 Slots, +3 L1", desc: "4 input slots, 5 L1 nodes." },
+        { id: "a2_br_4", name: "+2 Rovers", desc: "5 simultaneous rovers." },
+        { id: "a2_br_5", name: "+4 L2, +4 L3", desc: "Adds L2 (4) & L3 (4)." },
+        { id: "a2_br_6", name: "6-4-4-3 Net", desc: "6 slots + L4 (3 nodes)." },
+      ],
+    },
+    {
+      title: "SENSORS",
+      sequential: false,
+      items: [
+        { id: "a2_sen_posx", name: "Pos-X Sensor", desc: "Horizontal basin position." },
+        { id: "a2_sen_pit", name: "Pit Sensor", desc: "Distance to bottomless pit." },
+        { id: "a2_sen_wall", name: "Wall Sensor", desc: "Distance to smooth hill." },
+        { id: "a2_sen_cargo", name: "Cargo Sensor", desc: "Resources currently held." },
+        { id: "a2_sen_tilt", name: "Tilt Sensor", desc: "Chassis pitch angle." },
+        { id: "a2_sen_spd", name: "Speed Sensor", desc: "Horizontal wheel speed." },
+      ],
+    },
+    {
+      title: "THRUSTERS",
+      sequential: true,
+      items: [
+        { id: "a2_th_drive", name: "Drive Wheels", desc: "Steady forward/back drive." },
+        { id: "a2_th_hop", name: "Hop Thruster", desc: "Jump over pits & hills." },
+        { id: "a2_th_susp", name: "Suspension", desc: "Smooths hills & pit lips." },
+        { id: "a2_th_guard", name: "Pit Guard", desc: "Extra lift near pit edges." },
+        { id: "a2_th_nav", name: "Border Reversal", desc: "Turns back near map edges." },
+        { id: "a2_th_boost", name: "Overdrive", desc: "Higher speed & hop power." },
+      ],
+    },
+    {
+      title: "REWARD",
+      sequential: true,
+      items: [
+        { id: "a2_rw_nopit", name: "No-Pit Base", desc: "Heavy penalty for pit falls." },
+        { id: "a2_rw_step", name: "Gather Step", desc: "Base reward per resource." },
+        { id: "a2_rw_wall", name: "Hill Cushion", desc: "Reduces hill-climb drag." },
+        { id: "a2_rw_roam", name: "Traverse Gain", desc: "Rewards basin movement." },
+        { id: "a2_rw_vein", name: "Rich Vein", desc: "Higher reward per resource." },
+        { id: "a2_rw_haul", name: "Full Haul Bonus", desc: "Big bonus near 10/10 load." },
       ],
     },
   ];
@@ -177,6 +256,15 @@
     sen_slope: "slope_angle",
   };
 
+  const ACT2_SENSOR_MAP = {
+    a2_sen_posx: "pos_x",
+    a2_sen_pit: "pit_prox",
+    a2_sen_wall: "wall_prox",
+    a2_sen_cargo: "cargo_load",
+    a2_sen_tilt: "tilt_angle",
+    a2_sen_spd: "wheel_speed",
+  };
+
   const ACT3_SENSOR_MAP = {
     a3_sen_alt: "altitude",
     a3_sen_tilt: "tilt_angle",
@@ -197,7 +285,8 @@
     best: 0,
     landings: 0,
     perfectLandings: 0,
-    avgGathers: 0,
+    totalGathers: 0,
+    roverRuns: 0,
     bestCargo: 0,
     milestoneShown: false,
     weights: null,
@@ -247,14 +336,25 @@
   }
 
   function getActiveColumns(actKey = currentAct) {
-    return actKey === "act3" ? ACT3_COLUMNS : ACT1_COLUMNS;
+    if (actKey === "act2") return ACT2_COLUMNS;
+    if (actKey === "act3") return ACT3_COLUMNS;
+    return ACT1_COLUMNS;
   }
 
   function getActiveSensorCatalog(actKey = currentAct) {
-    return actKey === "act3" ? ACT3_SENSORS : ACT1_SENSORS;
+    if (actKey === "act2") return ACT2_SENSORS;
+    if (actKey === "act3") return ACT3_SENSORS;
+    return ACT1_SENSORS;
   }
 
   function getUnlockedSlotCount(a = actState()) {
+    if (currentAct === "act2") {
+      let n = 0;
+      if (a.unlocked.includes("a2_br_1")) n = 2;
+      if (a.unlocked.includes("a2_br_3")) n = 4;
+      if (a.unlocked.includes("a2_br_6")) n = 6;
+      return n;
+    }
     if (currentAct === "act3") {
       let n = 0;
       if (a.unlocked.includes("a3_br_1")) n = 2;
@@ -270,6 +370,12 @@
   }
 
   function getRoverCount(a = actState()) {
+    if (currentAct === "act2") {
+      let n = 1;
+      if (a.unlocked.includes("a2_br_2")) n = 3;
+      if (a.unlocked.includes("a2_br_4")) n = 5;
+      return n;
+    }
     if (currentAct === "act3") {
       let n = 1;
       if (a.unlocked.includes("a3_br_2")) n = 3;
@@ -283,6 +389,19 @@
   }
 
   function getLayerSizes(a = actState()) {
+    if (currentAct === "act2") {
+      let h1 = 1;
+      if (a.unlocked.includes("a2_br_1")) h1 = 2;
+      if (a.unlocked.includes("a2_br_3")) h1 = 5;
+      if (a.unlocked.includes("a2_br_6")) h1 = 6;
+
+      const hasDeep = a.unlocked.includes("a2_br_5") || a.unlocked.includes("a2_br_6");
+      const h2 = hasDeep ? 4 : 0;
+      const h3 = hasDeep ? 4 : 0;
+      const h4 = a.unlocked.includes("a2_br_6") ? 3 : 0;
+      return [h1, h2, h3, h4];
+    }
+
     if (currentAct === "act3") {
       let h1 = 1;
       if (a.unlocked.includes("a3_br_1")) h1 = 2;
@@ -307,7 +426,12 @@
   }
 
   function getUnlockedSensorIds(a = actState()) {
-    const map = currentAct === "act3" ? ACT3_SENSOR_MAP : ACT1_SENSOR_MAP;
+    const map =
+      currentAct === "act2"
+        ? ACT2_SENSOR_MAP
+        : currentAct === "act3"
+        ? ACT3_SENSOR_MAP
+        : ACT1_SENSOR_MAP;
     return Object.entries(map)
       .filter(([upgId]) => a.unlocked.includes(upgId))
       .map(([, sId]) => sId);
@@ -493,6 +617,10 @@
   const AW = arenaCanvas.width;
   const AH = arenaCanvas.height;
   let terrain = [];
+  let bottomlessPits = [];
+  let shallowResourcePit = null;
+  let smoothHills = [];
+  let resources = [];
   let wind = 0.02;
   let seaCurrent = 0;
   let windT = 0;
@@ -502,6 +630,10 @@
   let bestTrace = null;
 
   function pickEnvironmentForGen(gen) {
+    if (currentAct === "act2") {
+      currentEnvName = "RESOURCE BASIN";
+      return;
+    }
     if (currentAct !== "act3") {
       currentEnvName = "DESERT RIDGE";
       return;
@@ -511,8 +643,79 @@
 
   function buildSurface() {
     terrain = [];
-    const segs = 48;
+    bottomlessPits = [];
+    shallowResourcePit = null;
+    smoothHills = [];
+    resources = [];
+
+    const segs = 96;
     const step = AW / segs;
+
+    if (currentAct === "act2") {
+      // Small pit with smooth borders containing 3 resources inside
+      shallowResourcePit = { x1: 215, x2: 295, depth: 26 };
+
+      // Bottomless pits (falling into them drops into the abyss like sinking)
+      bottomlessPits = [
+        { x1: 385, x2: 422 },
+        { x1: 685, x2: 724 },
+      ];
+
+      // Smooth low hills/mountains (cosine profile, gentle slopes)
+      smoothHills = [
+        { x1: 115, x2: 185, height: 24 },
+        { x1: 480, x2: 565, height: 30 },
+        { x1: 760, x2: 835, height: 22 },
+      ];
+
+      for (let i = 0; i <= segs; i++) {
+        const x = i * step;
+        const baseY = AH - 74 + Math.sin(i * 0.14) * 5;
+        let y = baseY;
+
+        // Smooth hill bump (cosine bell)
+        for (const h of smoothHills) {
+          if (x >= h.x1 && x <= h.x2) {
+            const u = (x - h.x1) / (h.x2 - h.x1);
+            y -= h.height * 0.5 * (1 - Math.cos(u * Math.PI * 2));
+          }
+        }
+
+        // Smooth-bordered small resource pit
+        if (x >= shallowResourcePit.x1 && x <= shallowResourcePit.x2) {
+          const u = (x - shallowResourcePit.x1) / (shallowResourcePit.x2 - shallowResourcePit.x1);
+          y += shallowResourcePit.depth * 0.5 * (1 - Math.cos(u * Math.PI * 2));
+        }
+
+        // Bottomless pit drop-off
+        for (const p of bottomlessPits) {
+          if (x >= p.x1 && x <= p.x2) {
+            const u = (x - p.x1) / (p.x2 - p.x1);
+            y = baseY + Math.sin(u * Math.PI) * 140;
+          }
+        }
+
+        terrain.push({ x, y });
+      }
+
+      // 14 resources total: 3 inside the smooth pit + 11 along safe basin ground
+      const spotXs = [
+        65, 148,
+        233, 255, 277, // 3 inside the smooth pit
+        335, 452, 522, 595, 645, 745, 798, 848, 886,
+      ];
+
+      resources = spotXs.map((rx, idx) => {
+        const s = sampleSurface(rx);
+        return {
+          id: idx,
+          x: rx,
+          y: s.surfaceY - 10,
+          collected: false,
+        };
+      });
+      return;
+    }
 
     for (let i = 0; i <= segs; i++) {
       const x = i * step;
@@ -520,23 +723,21 @@
 
       if (currentAct === "act1" || currentEnvName === "DESERT RIDGE") {
         const wave =
-          Math.sin(i * 0.34) * 20 +
-          Math.cos(i * 0.16) * 16 +
-          Math.sin(i * 0.7) * 6;
+          Math.sin(i * 0.17) * 20 +
+          Math.cos(i * 0.08) * 16 +
+          Math.sin(i * 0.35) * 6;
         y = Math.min(AH - 24, Math.max(AH - 120, AH - 68 + wave));
       } else if (currentEnvName === "STEEP CRAGS") {
-        const crag =
-          Math.sin(i * 0.42) * 28 +
-          Math.cos(i * 0.85) * 14;
+        const crag = Math.sin(i * 0.21) * 28 + Math.cos(i * 0.42) * 14;
         y = Math.min(AH - 26, Math.max(AH - 132, AH - 76 + crag));
       } else if (currentEnvName === "CALM SEA") {
-        const ripple = Math.sin(i * 0.22 + waveT) * 3;
-        y = AH - 64 + ripple;
+        y = AH - 64 + Math.sin(i * 0.11 + waveT) * 3;
       } else if (currentEnvName === "ROUGH SEA") {
-        const swell =
-          Math.sin(i * 0.32 + waveT * 1.2) * 10 +
-          Math.cos(i * 0.65 - waveT * 0.8) * 5;
-        y = AH - 68 + swell;
+        y =
+          AH -
+          68 +
+          Math.sin(i * 0.16 + waveT * 1.2) * 10 +
+          Math.cos(i * 0.32 - waveT * 0.8) * 5;
       }
 
       terrain.push({ x, y });
@@ -562,7 +763,36 @@
         : Math.sin(waveT * 0.4) * 0.01
       : 0;
 
-    return { surfaceY, slope, isSea, current };
+    let nearestPitDist = 1;
+    let inBottomlessPit = false;
+    for (const p of bottomlessPits) {
+      const center = (p.x1 + p.x2) * 0.5;
+      if (cx >= p.x1 && cx <= p.x2) {
+        inBottomlessPit = true;
+        nearestPitDist = -1;
+        break;
+      }
+      const d = Math.abs(cx - center) / 210;
+      if (1 - d < nearestPitDist) nearestPitDist = Math.max(-1, Math.min(1, 1 - d));
+    }
+
+    let nearestWallDist = 1;
+    for (const h of smoothHills) {
+      const center = (h.x1 + h.x2) * 0.5;
+      const d = Math.abs(cx - center) / 180;
+      if (1 - d < nearestWallDist) nearestWallDist = Math.max(-1, Math.min(1, 1 - d));
+    }
+
+    return {
+      width: AW,
+      surfaceY,
+      slope,
+      isSea,
+      current,
+      inBottomlessPit,
+      nearestPitDist,
+      nearestWallDist,
+    };
   }
 
   function spawnGen() {
@@ -579,23 +809,29 @@
 
     indices.forEach((secIdx, i) => {
       const startX = sector * (secIdx + 0.5);
-      const startY = 48;
+      const startY = currentAct === "act2" ? sampleSurface(startX).surfaceY - 14 : 48;
+      const initDir = i % 2 === 0 ? 1 : -1;
       rovers.push({
         id: i,
+        startX,
         startY,
+        maxDist: 0,
+        dir: initDir,
+        turnCooldown: 0,
         x: startX,
         y: startY,
-        vx: (Math.random() - 0.5) * 0.2,
-        vy: 0.25,
-        angle: (Math.random() - 0.5) * 0.12,
+        vx: currentAct === "act2" ? initDir * 0.85 : (Math.random() - 0.5) * 0.2,
+        vy: currentAct === "act2" ? 0 : 0.25,
+        angle: 0,
         angVel: 0,
         fuel: 100,
-        cargo: currentAct === "act3" ? INITIAL_CARGO : 0,
+        cargo: currentAct === "act3" ? INITIAL_ACT3_CARGO : 0,
         spillCooldown: 0,
         alive: true,
         landed: false,
         perfect: false,
         sunk: false,
+        pitFall: false,
         crashed: false,
         climbedAboveStart: false,
         footAngle: 0,
@@ -622,6 +858,19 @@
       }
     }
     return vals;
+  }
+
+  function recordAct2Run(r, a) {
+    a.totalGathers += r.cargo;
+    a.roverRuns += 1;
+    if (r.cargo > a.bestCargo) {
+      a.bestCargo = r.cargo;
+    }
+    if (r.fitness > a.best) {
+      a.best = r.fitness;
+      a.weights = cloneWeights(r.weights);
+    }
+    checkAct2CargoMilestone(a, r.cargo);
   }
 
   function stepSim() {
@@ -657,10 +906,16 @@
       });
 
       if (r.spillCooldown > 0) r.spillCooldown--;
+      if (r.turnCooldown > 0) r.turnCooldown--;
 
+      // Sinking in Act 3 sea or falling into a bottomless pit in Act 2
       if (r.sunk && r.y < AH - 8) {
         r.y += 0.55;
         r.angle += 0.012;
+      }
+      if (r.pitFall && r.y < AH + 24) {
+        r.y += 2.6;
+        r.angle += 0.035 * r.dir;
       }
 
       if (!r.alive) continue;
@@ -670,124 +925,10 @@
       const trace = evalNet(r.weights, readSlotValues(r, a));
       r.trace = trace;
 
-      const mainAct = trace.outputs[0];
-      const leftAct = trace.outputs[1];
-      const rightAct = trace.outputs[2];
-
-      const hasRcs =
-        currentAct === "act3"
-          ? a.unlocked.includes("a3_th_rcs")
-          : a.unlocked.includes("th_rcs_light") || a.unlocked.includes("th_rcs_full");
-      const rcsPower =
-        currentAct === "act3"
-          ? hasRcs
-            ? 0.0045
-            : 0
-          : a.unlocked.includes("th_rcs_full")
-          ? 0.0048
-          : a.unlocked.includes("th_rcs_light")
-          ? 0.0024
-          : 0;
-
-      const hasFine =
-        currentAct === "act3"
-          ? a.unlocked.includes("a3_th_bay_hv")
-          : a.unlocked.includes("th_fine_light") || a.unlocked.includes("th_fine_full");
-
-      const mainOn = mainAct > 0.5 && r.fuel > 0;
-      const leftOn = hasRcs && leftAct > 0.55 && r.fuel > 0;
-      const rightOn = hasRcs && rightAct > 0.55 && r.fuel > 0;
-
-      r.thrust = { main: mainOn, left: leftOn, right: rightOn };
-
-      r.vy += 0.036;
-      r.vx += wind * 0.15;
-
-      if (mainOn) {
-        const force = hasFine ? 0.052 + mainAct * 0.044 : 0.088;
-        r.vy -= Math.cos(r.angle) * force;
-        r.vx += Math.sin(r.angle) * force;
-        r.fuel = Math.max(0, r.fuel - 0.15);
-        if (Math.random() < 0.65) {
-          r.sparks.push({
-            x: r.x,
-            y: r.y + 10,
-            vx: (Math.random() - 0.5) * 1.4,
-            vy: 2 + Math.random(),
-            life: 10,
-            color: "#cf783c",
-          });
-        }
-      }
-
-      if (leftOn) {
-        r.angVel += rcsPower;
-        r.fuel = Math.max(0, r.fuel - 0.05);
-      }
-      if (rightOn) {
-        r.angVel -= rcsPower;
-        r.fuel = Math.max(0, r.fuel - 0.05);
-      }
-
-      const env = sampleSurface(r.x);
-      if (env.isSea && r.y + 12 >= env.surfaceY) {
-        r.vx += env.current * 0.25;
-      }
-
-      r.angVel *= 0.965;
-      r.vx *= 0.992;
-      r.x = Math.max(16, Math.min(AW - 16, r.x + r.vx));
-      r.y += r.vy;
-      r.angle += r.angVel;
-
-      if (currentAct === "act3" && r.cargo > 0 && r.spillCooldown === 0) {
-        const bayProtected = a.unlocked.includes("a3_th_bay_hv");
-        const bayLight = a.unlocked.includes("a3_th_bay_lt");
-        const tiltLimit = bayProtected ? 1.05 : bayLight ? 0.85 : 0.68;
-        if (Math.abs(r.angle) > tiltLimit) {
-          r.cargo = Math.max(0, r.cargo - 1);
-          r.spillCooldown = 28;
-        }
-      }
-
-      if (r.y < r.startY - 8) {
-        r.climbedAboveStart = true;
-      }
-
-      if (r.y <= 8 || r.ticks > 850) {
-        r.alive = false;
-        r.crashed = true;
-        r.fitness = 1;
-        continue;
-      }
-
-      if (r.y + 12 >= env.surfaceY) {
-        r.y = env.surfaceY - 12;
-        r.alive = false;
-
-        if (r.y <= r.startY || r.climbedAboveStart) {
-          r.crashed = true;
-          r.fitness = 1;
-          continue;
-        }
-
-        if (currentAct === "act3") {
-          resolveAct3Touchdown(r, env, a);
-        } else {
-          resolveAct1Touchdown(r, env, a);
-        }
+      if (currentAct === "act2") {
+        stepAct2Rover(r, trace, a);
       } else {
-        const descended = r.y - r.startY;
-        if (descended <= 0 || r.climbedAboveStart) {
-          r.fitness = 1;
-        } else {
-          const levelBonus =
-            currentAct === "act1" &&
-            (a.unlocked.includes("rw_level_light") || a.unlocked.includes("rw_level_full"))
-              ? Math.max(0, (1 - Math.min(1, Math.abs(r.angle))) * 40)
-              : 0;
-          r.fitness = Math.round(descended * 0.65 + levelBonus);
-        }
+        stepFlightRover(r, trace, a);
       }
     }
 
@@ -810,6 +951,240 @@
       saveStore();
       updateTelemetryBar();
       spawnGen();
+    }
+  }
+
+  function stepAct2Rover(r, trace, a) {
+    const hasDrive = a.unlocked.includes("a2_th_drive");
+    const hasHop = a.unlocked.includes("a2_th_hop");
+    const hasSusp = a.unlocked.includes("a2_th_susp");
+    const hasGuard = a.unlocked.includes("a2_th_guard");
+    const hasNav = a.unlocked.includes("a2_th_nav");
+    const hasBoost = a.unlocked.includes("a2_th_boost");
+
+    const hasNoPit = a.unlocked.includes("a2_rw_nopit");
+    const gatherReward = a.unlocked.includes("a2_rw_vein")
+      ? 145
+      : a.unlocked.includes("a2_rw_step")
+      ? 90
+      : 50;
+    const hillCushion = a.unlocked.includes("a2_rw_wall") ? 0.85 : 0.55;
+    const roamMult = a.unlocked.includes("a2_rw_roam") ? 0.36 : 0.16;
+    const haulBonus = a.unlocked.includes("a2_rw_haul") ? r.cargo * r.cargo * 6 : 0;
+
+    // Outputs: [0] = hop/thrust, [1] = steer/reverse bias, [2] = cruise/advance
+    const hopOut = trace.outputs[0];
+    const turnOut = trace.outputs[1];
+    const moveOut = trace.outputs[2];
+
+    const accel = (hasBoost ? 0.16 : hasDrive ? 0.11 : 0.07) * (hasSusp ? 1.12 : 1.0);
+    const maxSpeed = hasBoost ? 2.5 : hasDrive ? 1.9 : 1.35;
+
+    // Reverse direction if requested or when Border Reversal triggers near edges
+    const nearLeft = r.x <= 42;
+    const nearRight = r.x >= AW - 42;
+    if (hasNav && r.turnCooldown === 0 && ((nearLeft && r.dir < 0) || (nearRight && r.dir > 0))) {
+      r.dir *= -1;
+      r.turnCooldown = 25;
+      r.vx = r.dir * 0.9;
+      if (hasHop && r.fuel > 0) r.vy = Math.min(r.vy, -2.4);
+    } else if (r.turnCooldown === 0 && turnOut > 0.72) {
+      r.dir *= -1;
+      r.turnCooldown = 22;
+    }
+
+    const driveSign = moveOut > 0.35 || hasDrive ? r.dir : 0;
+    r.vx += driveSign * accel;
+    if (driveSign === 0) r.vx *= 0.9;
+
+    r.vx = Math.max(-maxSpeed, Math.min(maxSpeed, r.vx));
+    r.x = Math.max(20, Math.min(AW - 20, r.x + r.vx));
+
+    const env = sampleSurface(r.x);
+    const grounded = !env.inBottomlessPit && r.y + 12 >= env.surfaceY - 2;
+
+    // Auto-hop assist over small hills/pit lips when Hop Thruster is active
+    const nearPitEdge = env.nearestPitDist > 0.55 && grounded;
+    const uphill = r.vx * env.slope < -0.06 && grounded;
+    const wantsHop = hopOut > 0.54 || (hasGuard && nearPitEdge) || (hasHop && uphill);
+
+    if (wantsHop && grounded && r.fuel > 0) {
+      const hopForce = hasHop ? (hasBoost ? 4.5 : 3.65) : 1.6;
+      r.vy = -hopForce;
+      r.fuel = Math.max(0, r.fuel - 0.65);
+      r.thrust.main = true;
+    } else {
+      r.thrust.main = false;
+    }
+
+    r.vy += 0.15;
+    r.y += r.vy;
+
+    const targetAngle = grounded
+      ? env.slope * (hasSusp ? 0.45 : 0.85) * hillCushion
+      : r.vx * 0.1;
+    r.angle += (targetAngle - r.angle) * 0.25;
+
+    // Collect resources on ground / inside the smooth pit
+    const pickupRadius = 21;
+    for (const res of resources) {
+      if (res.collected) continue;
+      if (Math.hypot(res.x - r.x, res.y - r.y) <= pickupRadius) {
+        res.collected = true;
+        r.cargo = Math.min(CARGO_FOR_ACT3, r.cargo + 1);
+        checkAct2CargoMilestone(a, r.cargo);
+      }
+    }
+
+    // Bottomless pit check: drops into the abyss and ends the run (like sunk in Act 3)
+    if (env.inBottomlessPit && r.y + 12 >= env.surfaceY - 2) {
+      r.alive = false;
+      r.pitFall = true;
+      const distScore = Math.abs(r.x - r.startX) * roamMult;
+      r.fitness = hasNoPit ? 1 : Math.max(2, Math.round(r.cargo * gatherReward + distScore));
+      spawnBurst(r.x, r.y, "#9e9382");
+      recordAct2Run(r, a);
+      saveStore();
+      return;
+    }
+
+    if (!env.inBottomlessPit && r.y + 12 >= env.surfaceY) {
+      r.y = env.surfaceY - 12;
+      r.vy = 0;
+    }
+
+    r.maxDist = Math.max(r.maxDist, Math.abs(r.x - r.startX));
+    r.fitness = Math.max(
+      1,
+      Math.round(r.cargo * gatherReward + r.maxDist * roamMult + haulBonus)
+    );
+
+    if (r.ticks >= 780 || r.cargo >= CARGO_FOR_ACT3) {
+      r.alive = false;
+      recordAct2Run(r, a);
+      saveStore();
+    }
+  }
+
+  function stepFlightRover(r, trace, a) {
+    const mainAct = trace.outputs[0];
+    const leftAct = trace.outputs[1];
+    const rightAct = trace.outputs[2];
+
+    const hasRcs =
+      currentAct === "act3"
+        ? a.unlocked.includes("a3_th_rcs")
+        : a.unlocked.includes("th_rcs_light") || a.unlocked.includes("th_rcs_full");
+    const rcsPower =
+      currentAct === "act3"
+        ? hasRcs
+          ? 0.0045
+          : 0
+        : a.unlocked.includes("th_rcs_full")
+        ? 0.0048
+        : a.unlocked.includes("th_rcs_light")
+        ? 0.0024
+        : 0;
+
+    const hasFine =
+      currentAct === "act3"
+        ? a.unlocked.includes("a3_th_bay_hv")
+        : a.unlocked.includes("th_fine_light") || a.unlocked.includes("th_fine_full");
+
+    const mainOn = mainAct > 0.5 && r.fuel > 0;
+    const leftOn = hasRcs && leftAct > 0.55 && r.fuel > 0;
+    const rightOn = hasRcs && rightAct > 0.55 && r.fuel > 0;
+
+    r.thrust = { main: mainOn, left: leftOn, right: rightOn };
+
+    r.vy += 0.036;
+    r.vx += wind * 0.15;
+
+    if (mainOn) {
+      const force = hasFine ? 0.052 + mainAct * 0.044 : 0.088;
+      r.vy -= Math.cos(r.angle) * force;
+      r.vx += Math.sin(r.angle) * force;
+      r.fuel = Math.max(0, r.fuel - 0.15);
+      if (Math.random() < 0.65) {
+        r.sparks.push({
+          x: r.x,
+          y: r.y + 10,
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: 2 + Math.random(),
+          life: 10,
+          color: "#cf783c",
+        });
+      }
+    }
+
+    if (leftOn) {
+      r.angVel += rcsPower;
+      r.fuel = Math.max(0, r.fuel - 0.05);
+    }
+    if (rightOn) {
+      r.angVel -= rcsPower;
+      r.fuel = Math.max(0, r.fuel - 0.05);
+    }
+
+    const env = sampleSurface(r.x);
+    if (env.isSea && r.y + 12 >= env.surfaceY) {
+      r.vx += env.current * 0.25;
+    }
+
+    r.angVel *= 0.965;
+    r.vx *= 0.992;
+    r.x = Math.max(16, Math.min(AW - 16, r.x + r.vx));
+    r.y += r.vy;
+    r.angle += r.angVel;
+
+    if (currentAct === "act3" && r.cargo > 0 && r.spillCooldown === 0) {
+      const bayProtected = a.unlocked.includes("a3_th_bay_hv");
+      const bayLight = a.unlocked.includes("a3_th_bay_lt");
+      const tiltLimit = bayProtected ? 1.05 : bayLight ? 0.85 : 0.68;
+      if (Math.abs(r.angle) > tiltLimit) {
+        r.cargo = Math.max(0, r.cargo - 1);
+        r.spillCooldown = 28;
+      }
+    }
+
+    if (r.y < r.startY - 8) {
+      r.climbedAboveStart = true;
+    }
+
+    if (r.y <= 8 || r.ticks > 850) {
+      r.alive = false;
+      r.crashed = true;
+      r.fitness = 1;
+      return;
+    }
+
+    if (r.y + 12 >= env.surfaceY) {
+      r.y = env.surfaceY - 12;
+      r.alive = false;
+
+      if (r.y <= r.startY || r.climbedAboveStart) {
+        r.crashed = true;
+        r.fitness = 1;
+        return;
+      }
+
+      if (currentAct === "act3") {
+        resolveAct3Touchdown(r, env, a);
+      } else {
+        resolveAct1Touchdown(r, env, a);
+      }
+    } else {
+      const descended = r.y - r.startY;
+      if (descended <= 0 || r.climbedAboveStart) {
+        r.fitness = 1;
+      } else {
+        const levelBonus =
+          currentAct === "act1" &&
+          (a.unlocked.includes("rw_level_light") || a.unlocked.includes("rw_level_full"))
+            ? Math.max(0, (1 - Math.min(1, Math.abs(r.angle))) * 40)
+            : 0;
+        r.fitness = Math.round(descended * 0.65 + levelBonus);
+      }
     }
   }
 
@@ -895,7 +1270,6 @@
       ? 25
       : 10;
 
-    // Impact cargo loss if descending too fast
     if (r.vy > PERFECT_MAX_VY) {
       const impactLoss = hasBayHv ? 1 : hasBayLt ? 2 : 3;
       r.cargo = Math.max(0, r.cargo - impactLoss);
@@ -917,9 +1291,8 @@
       r.landed = true;
       r.footAngle = env.isSea ? 0 : env.slope;
 
-      // Perfect requires: all 10 cargo intact + soft vertical speed + crisp level alignment
       const isPerfect =
-        r.cargo === INITIAL_CARGO &&
+        r.cargo === INITIAL_ACT3_CARGO &&
         r.vy <= PERFECT_MAX_VY &&
         alignDiff <= PERFECT_MAX_ALIGN;
       r.perfect = isPerfect;
@@ -999,6 +1372,13 @@
         : `${a.landings}/${LANDINGS_FOR_ACT2}`;
       goalPrimary.innerHTML = `Landings <strong>${landingText}</strong>`;
       goalSecondary.classList.add("hidden");
+    } else if (currentAct === "act2") {
+      const avg = a.roverRuns > 0 ? a.totalGathers / a.roverRuns : 0;
+      envPrimary.innerHTML = `Avg gathers <strong>${avg.toFixed(1)} res</strong>`;
+      envSecondary.classList.add("hidden");
+
+      goalPrimary.innerHTML = `Resources <strong>${a.bestCargo}/${CARGO_FOR_ACT3}</strong>`;
+      goalSecondary.classList.add("hidden");
     } else if (currentAct === "act3") {
       envPrimary.innerHTML = `Wind <strong>${(wind * 100).toFixed(1)} m/s</strong>`;
       envSecondary.classList.remove("hidden");
@@ -1011,12 +1391,6 @@
           ? `${a.perfectLandings}`
           : `${a.perfectLandings}/${PERFECT_FOR_ACT3_COMPLETE}`;
       goalSecondary.innerHTML = `Perfect <strong>${perfText}</strong>`;
-    } else if (currentAct === "act2") {
-      envPrimary.innerHTML = `Avg gathers <strong>${a.avgGathers.toFixed(1)} res</strong>`;
-      envSecondary.classList.add("hidden");
-
-      goalPrimary.innerHTML = `Resources <strong>${a.bestCargo}/${CARGO_FOR_ACT3}</strong>`;
-      goalSecondary.classList.add("hidden");
     }
   }
 
@@ -1054,6 +1428,17 @@
     arenaCtx.lineWidth = 2;
     arenaCtx.stroke();
 
+    // Draw Act 2 resource nodes
+    if (currentAct === "act2") {
+      for (const res of resources) {
+        if (res.collected) continue;
+        arenaCtx.fillStyle = "#7c8e50";
+        arenaCtx.beginPath();
+        arenaCtx.arc(res.x, res.y, 4.5, 0, Math.PI * 2);
+        arenaCtx.fill();
+      }
+    }
+
     arenaCtx.font = "10px monospace";
     arenaCtx.textAlign = "left";
     arenaCtx.fillStyle = "#9e9382";
@@ -1086,7 +1471,7 @@
         ? "#7c8e50"
         : r.landed
         ? "#e7dec8"
-        : r.sunk
+        : r.sunk || r.pitFall
         ? "#696054"
         : r.id === 0
         ? "#cf783c"
@@ -1106,7 +1491,10 @@
 
       arenaCtx.font = "10px monospace";
       arenaCtx.textAlign = "center";
-      if (currentAct === "act3") {
+      if (currentAct === "act2") {
+        arenaCtx.fillStyle = r.pitFall ? "#696054" : "#7c8e50";
+        arenaCtx.fillText(r.pitFall ? "PIT" : `${r.cargo}/${CARGO_FOR_ACT3}`, r.x, r.y - 14);
+      } else if (currentAct === "act3") {
         const tag = r.perfect
           ? `PERFECT ${r.cargo}/10`
           : r.landed
@@ -1235,7 +1623,7 @@
       });
     });
 
-    const outLabels = ["MAIN", "LEFT", "RIGHT"];
+    const outLabels = currentAct === "act2" ? ["HOP", "TURN", "DRIVE"] : ["MAIN", "LEFT", "RIGHT"];
     outY.forEach((y, o) => {
       const act = bestTrace?.outputs?.[o] ?? 0;
       const firing = act > 0.5;
@@ -1417,18 +1805,8 @@
       btn.classList.toggle("active", btn.dataset.act === currentAct);
     });
 
-    const mainGrid = document.getElementById("main-grid");
-    const stage = document.getElementById("act-stage");
-
-    if (currentAct === "act1" || currentAct === "act3") {
-      mainGrid.classList.remove("hidden");
-      stage.classList.add("hidden");
-    } else {
-      mainGrid.classList.add("hidden");
-      stage.classList.remove("hidden");
-      document.getElementById("stage-code").textContent = "ACT 2";
-      document.getElementById("stage-title").textContent = "RESOURCE BASIN";
-    }
+    document.getElementById("main-grid").classList.remove("hidden");
+    document.getElementById("act-stage").classList.add("hidden");
   }
 
   function switchAct(nextAct) {
@@ -1449,11 +1827,6 @@
     renderActTabs();
     spawnGen();
   }
-
-  window.RoverNeuroLab = {
-    checkAct2CargoMilestone: (cargoCount) =>
-      checkAct2CargoMilestone(store.acts.act2, cargoCount),
-  };
 
   document.querySelectorAll(".act-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1526,7 +1899,7 @@
       }
     }
 
-    if ((currentAct === "act1" || currentAct === "act3") && !pausedByModal) {
+    if (!pausedByModal) {
       for (let i = 0; i < speed; i++) stepSim();
       renderArena();
       renderNetwork();
