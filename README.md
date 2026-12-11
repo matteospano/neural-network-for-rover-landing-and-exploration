@@ -4,7 +4,7 @@ Rover Evolution is an interactive simulation and neuro-evolution workbench built
 
 The project brings together browser-based simulation, neural-network implementation, evolutionary optimization, persistent state management, and experimental evaluation in a single interactive environment.
 
-add here the full simulation image
+![Full simulation example](<Full symulation example.png>)
 
 ## At a glance
 
@@ -122,7 +122,7 @@ The following tables document recorded playtest sessions. Generation counts repr
 
 ### Phase 1 — Exoplanet Descent
 
-add here ![Act 1 - Desert ridge](Act 1 - Desert ridge.png)
+![Act 1 - Desert ridge](<Act 1 - Desert ridge.png>)
 #### Landing milestone: 5/5
 
 | Generation | Rovers / generation | Sensor configuration | Hidden topology | Best score | Playtest note |
@@ -148,7 +148,7 @@ add here ![Act 1 - Desert ridge](Act 1 - Desert ridge.png)
 
 The objective is to collect 10 resources while navigating the terrain and avoiding pits.
 
-add here the second phase image
+![Act 2 - Resource basin](<Act 2 - Resource basin.png>)
 
 | Generation | Rovers / generation | Sensor configuration | Hidden topology | Average gathers | Best score | Playtest note |
 | ---: | ---: | --- | --- | ---: | ---: | --- |
@@ -163,7 +163,7 @@ This suggests that the fitness function could benefit from additional incentives
 
 ### Phase 3 — Earth Return
 
-add here the 3rd phase image
+![Act 3 - Rough sea](<Act 3 - Rough sea.png>)
 
 #### Perfect landing milestone: 5/5
 
