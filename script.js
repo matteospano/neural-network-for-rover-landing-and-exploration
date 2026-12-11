@@ -1,12 +1,17 @@
 (() => {
-  const SAVE_KEY = "rover_evo_save_v6";
-  const COOLDOWN_SEC = 1;
+  const SAVE_KEY = "rover_evo_save_v8";
+  const COOLDOWN_SEC = 0.5;
   const MAX_SLOTS = 6;
   const OUT_COUNT = 3;
   const LANDINGS_FOR_ACT2 = 5;
+  const CARGO_FOR_ACT3 = 10;
+  const PERFECT_FOR_ACT3_COMPLETE = 5;
   const INITIAL_CARGO = 10;
 
-  // --- SENSORS PER ACT ---
+  // Strict thresholds for a true Perfect Landing in Act 3
+  const PERFECT_MAX_VY = 1.15;
+  const PERFECT_MAX_ALIGN = 0.28;
+
   const ACT1_SENSORS = {
     v_velocity: {
       label: "V-VELOCITY",
@@ -34,7 +39,6 @@
     },
   };
 
-  // Act 3 includes ALTITUDE and environment/hull sensors
   const ACT3_SENSORS = {
     altitude: {
       label: "ALTITUDE",
@@ -54,15 +58,14 @@
     },
     sea_current: {
       label: "SEA CURRENT",
-      read: (_r, env) => Math.max(-1, Math.min(1, env.current * 14)),
+      read: (_r, env) => Math.max(-1, Math.min(1, env.current * 18)),
     },
     slope_angle: {
       label: "SLOPE ANGLE",
-      read: (_r, env) => Math.max(-1, Math.min(1, env.slope / 0.85)),
+      read: (_r, env) => Math.max(-1, Math.min(1, env.slope / 0.75)),
     },
   };
 
-  // --- 4 COLUMNS x 6 UPGRADES FOR ACT 1 ---
   const ACT1_COLUMNS = [
     {
       title: "BRAIN",
@@ -114,7 +117,6 @@
     },
   ];
 
-  // --- 4 COLUMNS x 6 UPGRADES FOR ACT 3 (EARTH RETURN + CARGO + SEA) ---
   const ACT3_COLUMNS = [
     {
       title: "BRAIN",
@@ -195,6 +197,9 @@
     best: 0,
     landings: 0,
     perfectLandings: 0,
+    avgGathers: 0,
+    bestCargo: 0,
+    milestoneShown: false,
     weights: null,
   });
 
@@ -211,6 +216,7 @@
   let store = loadStore();
   let currentAct = "act1";
   let pausedByModal = false;
+  let pendingNextAct = null;
   let speed = 1;
 
   function loadStore() {
@@ -276,7 +282,6 @@
     return n;
   }
 
-  // Act 1 reaches 6-4-4; Act 3 reaches 6-4-4-3 (4 hidden layers)
   function getLayerSizes(a = actState()) {
     if (currentAct === "act3") {
       let h1 = 1;
@@ -318,7 +323,6 @@
     return c;
   }
 
-  // Preserves existing weights across topology growth; resets only swapped input slot
   function ensureWeights(a = actState()) {
     const sizes = getLayerSizes(a).filter((n) => n > 0);
     const prev = a.weights;
@@ -344,7 +348,6 @@
       w.b1[i] = typeof oldB === "number" ? oldB : (Math.random() - 0.5) * 0.4;
     }
 
-    // Transitions between consecutive hidden layers: sizes[k] -> sizes[k+1]
     for (let t = 0; t < sizes.length - 1; t++) {
       const fromN = sizes[t];
       const toN = sizes[t + 1];
@@ -445,7 +448,43 @@
     return { slotValues, layerActs, outputs };
   }
 
-  // --- ENVIRONMENT & SIMULATION ---
+  // --- MILESTONE MODAL ---
+  function openMilestoneModal({ tag, title, body, nextAct = null, nextLabel = "CONTINUE" }) {
+    pausedByModal = true;
+    pendingNextAct = nextAct;
+
+    document.getElementById("modal-tag").textContent = tag;
+    document.getElementById("modal-title").textContent = title;
+    document.getElementById("modal-body").textContent = body;
+
+    const nextBtn = document.getElementById("modal-next-btn");
+    if (nextAct) {
+      nextBtn.textContent = nextLabel;
+      nextBtn.classList.remove("hidden");
+    } else {
+      nextBtn.classList.add("hidden");
+    }
+
+    document.getElementById("milestone-modal").classList.remove("hidden");
+  }
+
+  function checkAct2CargoMilestone(a, cargoCount) {
+    if (cargoCount >= CARGO_FOR_ACT3 && !a.milestoneShown) {
+      a.milestoneShown = true;
+      store.act3Unlocked = true;
+      saveStore();
+      renderActTabs();
+      openMilestoneModal({
+        tag: "ACT II // CARGO READY",
+        title: "10 RESOURCES LOADED",
+        body: "The rover has loaded 10 resources and is ready for reentry. You can launch Act 3 now or keep editing your Act 2 setup.",
+        nextAct: "act3",
+        nextLabel: "GO TO ACT 3",
+      });
+    }
+  }
+
+  // --- SIMULATION ---
   const arenaCanvas = document.getElementById("arena-canvas");
   const arenaCtx = arenaCanvas.getContext("2d");
   const netCanvas = document.getElementById("net-canvas");
@@ -455,6 +494,7 @@
   const AH = arenaCanvas.height;
   let terrain = [];
   let wind = 0.02;
+  let seaCurrent = 0;
   let windT = 0;
   let waveT = 0;
   let currentEnvName = "DESERT RIDGE";
@@ -476,28 +516,26 @@
 
     for (let i = 0; i <= segs; i++) {
       const x = i * step;
-      let y = AH - 66;
+      let y = AH - 68;
 
       if (currentAct === "act1" || currentEnvName === "DESERT RIDGE") {
         const wave =
           Math.sin(i * 0.34) * 20 +
           Math.cos(i * 0.16) * 16 +
           Math.sin(i * 0.7) * 6;
-        y = Math.min(AH - 24, Math.max(AH - 120, AH - 66 + wave));
+        y = Math.min(AH - 24, Math.max(AH - 120, AH - 68 + wave));
       } else if (currentEnvName === "STEEP CRAGS") {
-        // Pronounced peaks and steep slopes
         const crag =
-          Math.sin(i * 0.55) * 44 +
-          Math.cos(i * 1.15) * 24 +
-          (i % 6 === 0 ? -26 : 12);
-        y = Math.min(AH - 22, Math.max(AH - 155, AH - 84 + crag));
+          Math.sin(i * 0.42) * 28 +
+          Math.cos(i * 0.85) * 14;
+        y = Math.min(AH - 26, Math.max(AH - 132, AH - 76 + crag));
       } else if (currentEnvName === "CALM SEA") {
-        const ripple = Math.sin(i * 0.25 + waveT) * 4;
-        y = AH - 62 + ripple;
+        const ripple = Math.sin(i * 0.22 + waveT) * 3;
+        y = AH - 64 + ripple;
       } else if (currentEnvName === "ROUGH SEA") {
         const swell =
-          Math.sin(i * 0.42 + waveT * 1.6) * 18 +
-          Math.cos(i * 0.85 - waveT * 1.1) * 10;
+          Math.sin(i * 0.32 + waveT * 1.2) * 10 +
+          Math.cos(i * 0.65 - waveT * 0.8) * 5;
         y = AH - 68 + swell;
       }
 
@@ -520,8 +558,8 @@
       (currentEnvName === "CALM SEA" || currentEnvName === "ROUGH SEA");
     const current = isSea
       ? currentEnvName === "ROUGH SEA"
-        ? Math.sin(waveT * 0.9) * 0.055 + 0.025
-        : Math.sin(waveT * 0.5) * 0.015
+        ? Math.sin(waveT * 0.7) * 0.028 + 0.012
+        : Math.sin(waveT * 0.4) * 0.01
       : 0;
 
     return { surfaceY, slope, isSea, current };
@@ -547,9 +585,9 @@
         startY,
         x: startX,
         y: startY,
-        vx: (Math.random() - 0.5) * 0.25,
+        vx: (Math.random() - 0.5) * 0.2,
         vy: 0.25,
-        angle: (Math.random() - 0.5) * 0.14,
+        angle: (Math.random() - 0.5) * 0.12,
         angVel: 0,
         fuel: 100,
         cargo: currentAct === "act3" ? INITIAL_CARGO : 0,
@@ -589,15 +627,24 @@
   function stepSim() {
     const a = actState();
     windT += 0.012;
-    waveT += 0.045;
+    waveT += 0.04;
 
     if (currentAct === "act3" && (currentEnvName === "CALM SEA" || currentEnvName === "ROUGH SEA")) {
       buildSurface();
     }
 
     const windScale =
-      currentAct === "act3" && currentEnvName === "ROUGH SEA" ? 2.1 : currentAct === "act3" ? 1.4 : 1;
+      currentAct === "act3" && currentEnvName === "ROUGH SEA" ? 1.45 : currentAct === "act3" ? 1.15 : 1;
     wind = (Math.sin(windT) * 0.025 + Math.cos(windT * 0.45) * 0.012) * windScale;
+
+    const isSeaEnv =
+      currentAct === "act3" &&
+      (currentEnvName === "CALM SEA" || currentEnvName === "ROUGH SEA");
+    seaCurrent = isSeaEnv
+      ? currentEnvName === "ROUGH SEA"
+        ? Math.sin(waveT * 0.7) * 0.028 + 0.012
+        : Math.sin(waveT * 0.4) * 0.01
+      : 0;
 
     let aliveCount = 0;
 
@@ -611,10 +658,9 @@
 
       if (r.spillCooldown > 0) r.spillCooldown--;
 
-      // Sinking rover slowly drops below water
       if (r.sunk && r.y < AH - 8) {
-        r.y += 0.65;
-        r.angle += 0.015;
+        r.y += 0.55;
+        r.angle += 0.012;
       }
 
       if (!r.alive) continue;
@@ -635,7 +681,7 @@
       const rcsPower =
         currentAct === "act3"
           ? hasRcs
-            ? 0.0044
+            ? 0.0045
             : 0
           : a.unlocked.includes("th_rcs_full")
           ? 0.0048
@@ -655,7 +701,7 @@
       r.thrust = { main: mainOn, left: leftOn, right: rightOn };
 
       r.vy += 0.036;
-      r.vx += wind * 0.16;
+      r.vx += wind * 0.15;
 
       if (mainOn) {
         const force = hasFine ? 0.052 + mainAct * 0.044 : 0.088;
@@ -685,7 +731,7 @@
 
       const env = sampleSurface(r.x);
       if (env.isSea && r.y + 12 >= env.surfaceY) {
-        r.vx += env.current * 0.35;
+        r.vx += env.current * 0.25;
       }
 
       r.angVel *= 0.965;
@@ -694,25 +740,13 @@
       r.y += r.vy;
       r.angle += r.angVel;
 
-      // In Act 3, excessive tilt in flight makes cargo fall out
       if (currentAct === "act3" && r.cargo > 0 && r.spillCooldown === 0) {
         const bayProtected = a.unlocked.includes("a3_th_bay_hv");
         const bayLight = a.unlocked.includes("a3_th_bay_lt");
-        const tiltLimit = bayProtected ? 0.85 : bayLight ? 0.65 : 0.48;
+        const tiltLimit = bayProtected ? 1.05 : bayLight ? 0.85 : 0.68;
         if (Math.abs(r.angle) > tiltLimit) {
-          const lost = bayProtected ? 1 : 2;
-          r.cargo = Math.max(0, r.cargo - lost);
-          r.spillCooldown = 18;
-          for (let k = 0; k < 6; k++) {
-            r.sparks.push({
-              x: r.x,
-              y: r.y,
-              vx: (Math.random() - 0.5) * 3,
-              vy: 1.5 + Math.random() * 2,
-              life: 16,
-              color: "#7c8e50",
-            });
-          }
+          r.cargo = Math.max(0, r.cargo - 1);
+          r.spillCooldown = 28;
         }
       }
 
@@ -760,8 +794,7 @@
     const ranked = [...rovers].sort((x, y) => y.fitness - x.fitness);
     if (ranked[0]?.trace) bestTrace = ranked[0].trace;
 
-    document.getElementById("m-alive").textContent = `${aliveCount}/${getRoverCount(a)}`;
-    updateEnvReadout();
+    updateTelemetryBar();
 
     if (aliveCount === 0) {
       const top = ranked[0];
@@ -775,7 +808,7 @@
       }
       a.gen += 1;
       saveStore();
-      updateMetrics();
+      updateTelemetryBar();
       spawnGen();
     }
   }
@@ -807,15 +840,29 @@
       r.landed = true;
       r.footAngle = env.slope;
       r.fitness = Math.round(520 + (maxVy - r.vy) * softMult + r.fuel * fuelMult);
-      a.landings += 1;
-      if (a.landings >= LANDINGS_FOR_ACT2 && !store.act2Unlocked) {
-        store.act2Unlocked = true;
-        pausedByModal = true;
-        document.getElementById("unlock-modal").classList.remove("hidden");
+      if (r.fitness > a.best) {
+        a.best = r.fitness;
+        a.weights = cloneWeights(r.weights);
       }
+      a.landings += 1;
       saveStore();
-      updateMetrics();
+      updateTelemetryBar();
       renderActTabs();
+
+      if (a.landings >= LANDINGS_FOR_ACT2 && !store.act2Unlocked && !a.milestoneShown) {
+        a.milestoneShown = true;
+        store.act2Unlocked = true;
+        saveStore();
+        updateTelemetryBar();
+        renderActTabs();
+        openMilestoneModal({
+          tag: "TELEMETRY MILESTONE",
+          title: "LANDING PROTOCOL COMPLETE",
+          body: "congratulations the rover learned how to land properly. Now you can explore the surface and gather resources. You may come back to the landing simulation in any moment to refine your skills.",
+          nextAct: "act2",
+          nextLabel: "GO TO ACT 2",
+        });
+      }
     } else {
       r.crashed = true;
       const descentProgress = Math.max(0, r.y - r.startY);
@@ -848,13 +895,12 @@
       ? 25
       : 10;
 
-    // Rough impact spills additional cargo
-    if (r.vy > 1.45) {
-      const impactLoss = hasBayHv ? 1 : hasBayLt ? 2 : 4;
+    // Impact cargo loss if descending too fast
+    if (r.vy > PERFECT_MAX_VY) {
+      const impactLoss = hasBayHv ? 1 : hasBayLt ? 2 : 3;
       r.cargo = Math.max(0, r.cargo - impactLoss);
     }
 
-    // Sea without float hull sinks
     if (env.isSea && !hasFloat) {
       r.sunk = true;
       r.cargo = 0;
@@ -863,26 +909,47 @@
       return;
     }
 
-    const maxVy = hasHeavyStruts ? 2.1 : hasLightStruts ? 1.8 : 1.5;
-    const maxAlign = env.isSea ? 0.55 : hasHeavyStruts ? 0.82 : hasLightStruts ? 0.62 : 0.45;
+    const maxVy = hasHeavyStruts ? 2.25 : hasLightStruts ? 1.95 : 1.7;
+    const maxAlign = env.isSea ? 0.68 : hasHeavyStruts ? 0.9 : hasLightStruts ? 0.72 : 0.56;
     const alignDiff = env.isSea ? Math.abs(r.angle) : Math.abs(r.angle - env.slope);
 
     if (r.vy <= maxVy && alignDiff <= maxAlign) {
       r.landed = true;
       r.footAngle = env.isSea ? 0 : env.slope;
-      const isPerfect = r.cargo === INITIAL_CARGO;
+
+      // Perfect requires: all 10 cargo intact + soft vertical speed + crisp level alignment
+      const isPerfect =
+        r.cargo === INITIAL_CARGO &&
+        r.vy <= PERFECT_MAX_VY &&
+        alignDiff <= PERFECT_MAX_ALIGN;
       r.perfect = isPerfect;
 
       a.landings += 1;
       if (isPerfect) a.perfectLandings += 1;
 
-      const baseScore = isPerfect ? 780 : 460;
-      const cargoScore = r.cargo * cargoPerUnit + (isPerfect ? 180 : 0);
+      const baseScore = isPerfect ? 860 : 520;
+      const cargoScore = r.cargo * cargoPerUnit + (isPerfect ? 200 : 0);
       const touchScore = (maxVy - r.vy) * softMult;
       r.fitness = Math.round(baseScore + cargoScore + touchScore + levelBonus);
 
+      if (r.fitness > a.best) {
+        a.best = r.fitness;
+        a.weights = cloneWeights(r.weights);
+      }
+
       saveStore();
-      updateMetrics();
+      updateTelemetryBar();
+
+      if (a.perfectLandings >= PERFECT_FOR_ACT3_COMPLETE && !a.milestoneShown) {
+        a.milestoneShown = true;
+        saveStore();
+        openMilestoneModal({
+          tag: "EARTH RETURN COMPLETE",
+          title: "MISSION ACCOMPLISHED",
+          body: "Congratulations, you have safely returned the extracted resources and completed the rover simulations.",
+          nextAct: null,
+        });
+      }
     } else {
       r.crashed = true;
       r.cargo = Math.max(0, r.cargo - 3);
@@ -905,6 +972,51 @@
         life: 20,
         color,
       });
+    }
+  }
+
+  // --- 4-SLOT TELEMETRY BAR ---
+  function updateTelemetryBar() {
+    const a = actState();
+    const alive = rovers.filter((r) => r.alive).length;
+    const total = getRoverCount(a);
+
+    document.getElementById("m-gen").textContent = String(a.gen).padStart(3, "0");
+    document.getElementById("m-alive").textContent = `${alive}/${total}`;
+    document.getElementById("m-best").textContent = a.best;
+
+    const envPrimary = document.getElementById("m-env-primary");
+    const envSecondary = document.getElementById("m-env-secondary");
+    const goalPrimary = document.getElementById("m-goal-primary");
+    const goalSecondary = document.getElementById("m-goal-secondary");
+
+    if (currentAct === "act1") {
+      envPrimary.innerHTML = `Wind <strong>${(wind * 100).toFixed(1)} m/s</strong>`;
+      envSecondary.classList.add("hidden");
+
+      const landingText = store.act2Unlocked
+        ? `${a.landings}`
+        : `${a.landings}/${LANDINGS_FOR_ACT2}`;
+      goalPrimary.innerHTML = `Landings <strong>${landingText}</strong>`;
+      goalSecondary.classList.add("hidden");
+    } else if (currentAct === "act3") {
+      envPrimary.innerHTML = `Wind <strong>${(wind * 100).toFixed(1)} m/s</strong>`;
+      envSecondary.classList.remove("hidden");
+      envSecondary.innerHTML = `Current <strong>${(seaCurrent * 10).toFixed(2)} m/s</strong>`;
+
+      goalPrimary.innerHTML = `Touchdowns <strong>${a.landings}</strong>`;
+      goalSecondary.classList.remove("hidden");
+      const perfText =
+        a.perfectLandings >= PERFECT_FOR_ACT3_COMPLETE
+          ? `${a.perfectLandings}`
+          : `${a.perfectLandings}/${PERFECT_FOR_ACT3_COMPLETE}`;
+      goalSecondary.innerHTML = `Perfect <strong>${perfText}</strong>`;
+    } else if (currentAct === "act2") {
+      envPrimary.innerHTML = `Avg gathers <strong>${a.avgGathers.toFixed(1)} res</strong>`;
+      envSecondary.classList.add("hidden");
+
+      goalPrimary.innerHTML = `Resources <strong>${a.bestCargo}/${CARGO_FOR_ACT3}</strong>`;
+      goalSecondary.classList.add("hidden");
     }
   }
 
@@ -942,7 +1054,6 @@
     arenaCtx.lineWidth = 2;
     arenaCtx.stroke();
 
-    // Environment badge in top-left of canvas
     arenaCtx.font = "10px monospace";
     arenaCtx.textAlign = "left";
     arenaCtx.fillStyle = "#9e9382";
@@ -993,7 +1104,6 @@
       }
       arenaCtx.restore();
 
-      // Label above rover: cargo counter in Act 3, OK / R# in Act 1
       arenaCtx.font = "10px monospace";
       arenaCtx.textAlign = "center";
       if (currentAct === "act3") {
@@ -1039,7 +1149,6 @@
     const outX = xCols[totalCols - 1];
     const outY = yRows(OUT_COUNT);
 
-    // Input -> First hidden
     for (let i = 0; i < sizes[0]; i++) {
       for (let s = 0; s < uSlots; s++) {
         if (!a.slots[s]) continue;
@@ -1056,7 +1165,6 @@
       }
     }
 
-    // Hidden -> Hidden
     for (let t = 0; t < w.wHidden.length; t++) {
       const fromY = hiddenY[t];
       const toY = hiddenY[t + 1];
@@ -1076,7 +1184,6 @@
       }
     }
 
-    // Last hidden -> Output
     const lastColX = xCols[sizes.length];
     const lastY = hiddenY[hiddenY.length - 1];
     for (let o = 0; o < OUT_COUNT; o++) {
@@ -1145,7 +1252,11 @@
       netCtx.fillText(`${outLabels[o]} (${(act * 100).toFixed(0)}%)`, outX + 11, y + 3);
     });
 
-    const parts = [`${getAssignedSlotCount(a)} IN`, ...sizes.map((n, i) => `${n} H${i + 1}`), `${OUT_COUNT} OUT`];
+    const parts = [
+      `${getAssignedSlotCount(a)} IN`,
+      ...sizes.map((n, i) => `${n} H${i + 1}`),
+      `${OUT_COUNT} OUT`,
+    ];
     document.getElementById("net-arch").textContent = parts.join(" · ");
   }
 
@@ -1238,7 +1349,7 @@
           : ready
           ? a.tokenReady
             ? "UPGRADE"
-            : `${Math.ceil(a.cooldown)}s`
+            : `${Math.ceil(a.cooldown * 10) / 10}s`
           : `#${idx + 1}`;
 
         card.innerHTML = `
@@ -1285,27 +1396,7 @@
       lbl.textContent = "UPGRADE";
     } else {
       btn.classList.remove("ready");
-      lbl.textContent = `${Math.ceil(a.cooldown)}s`;
-    }
-  }
-
-  function updateEnvReadout() {
-    document.getElementById("m-wind").textContent = `${(wind * 100).toFixed(1)} m/s`;
-  }
-
-  function updateMetrics() {
-    const a = actState();
-    document.getElementById("m-gen").textContent = String(a.gen).padStart(3, "0");
-    document.getElementById("m-best").textContent = a.best;
-
-    const statLabel = document.getElementById("m-stat-label");
-    const statVal = document.getElementById("m-stat-val");
-    if (currentAct === "act3") {
-      statLabel.textContent = "PERFECT";
-      statVal.textContent = `${a.perfectLandings} / ${a.landings}`;
-    } else {
-      statLabel.textContent = "LANDINGS";
-      statVal.textContent = `${a.landings} / ${LANDINGS_FOR_ACT2}`;
+      lbl.textContent = `${Math.max(0.1, Math.ceil(a.cooldown * 10) / 10)}s`;
     }
   }
 
@@ -1345,20 +1436,25 @@
     if (nextAct === "act3" && !store.act3Unlocked) return;
     currentAct = nextAct;
     pausedByModal = false;
-    document.getElementById("unlock-modal").classList.add("hidden");
+    pendingNextAct = null;
+    document.getElementById("milestone-modal").classList.add("hidden");
 
     const a = actState(nextAct);
     ensureWeights(a);
     bestTrace = null;
     updateTokenUI();
-    updateMetrics();
+    updateTelemetryBar();
     renderRouting();
     renderTree();
     renderActTabs();
     spawnGen();
   }
 
-  // --- EVENTS & LOOP ---
+  window.RoverNeuroLab = {
+    checkAct2CargoMilestone: (cargoCount) =>
+      checkAct2CargoMilestone(store.acts.act2, cargoCount),
+  };
+
   document.querySelectorAll(".act-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.disabled) return;
@@ -1370,13 +1466,18 @@
     switchAct("act1");
   });
 
-  document.getElementById("stay-act1-btn").addEventListener("click", () => {
+  document.getElementById("modal-keep-btn").addEventListener("click", () => {
     pausedByModal = false;
-    document.getElementById("unlock-modal").classList.add("hidden");
+    pendingNextAct = null;
+    document.getElementById("milestone-modal").classList.add("hidden");
   });
 
-  document.getElementById("go-act2-btn").addEventListener("click", () => {
-    switchAct("act2");
+  document.getElementById("modal-next-btn").addEventListener("click", () => {
+    const target = pendingNextAct;
+    pausedByModal = false;
+    pendingNextAct = null;
+    document.getElementById("milestone-modal").classList.add("hidden");
+    if (target) switchAct(target);
   });
 
   document.querySelectorAll(".speed-btn").forEach((btn) => {
@@ -1392,7 +1493,7 @@
     saveStore();
     bestTrace = null;
     updateTokenUI();
-    updateMetrics();
+    updateTelemetryBar();
     renderRouting();
     renderTree();
     renderActTabs();
@@ -1400,7 +1501,7 @@
   });
 
   let prevTime = performance.now();
-  let lastSec = -1;
+  let lastTenths = -1;
 
   function tick(now) {
     const dt = Math.min(0.1, (now - prevTime) / 1000);
@@ -1416,9 +1517,9 @@
         updateTokenUI();
         renderTree();
       } else {
-        const sec = Math.ceil(a.cooldown);
-        if (sec !== lastSec) {
-          lastSec = sec;
+        const tenths = Math.ceil(a.cooldown * 10);
+        if (tenths !== lastTenths) {
+          lastTenths = tenths;
           updateTokenUI();
           renderTree();
         }
@@ -1436,7 +1537,7 @@
 
   buildSurface();
   updateTokenUI();
-  updateMetrics();
+  updateTelemetryBar();
   renderRouting();
   renderTree();
   renderActTabs();
