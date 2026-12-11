@@ -10,7 +10,7 @@
   <div class="page">
     <header class="topbar">
       <div class="title-block">
-        <span class="tag">UNIT 04 // DESCENT LAB</span>
+        <span class="tag">UNIT 04 // LAB</span>
         <h1>ROVER EVOLUTION</h1>
       </div>
 
@@ -26,11 +26,11 @@
           <span id="token-label">UPGRADE</span>
         </button>
 
-        <button class="btn-plain" id="reset-btn" type="button">RESET</button>
+        <button class="btn-plain" id="reset-btn" type="button">RESET ACT</button>
       </div>
     </header>
 
-    <main class="main-grid">
+    <main class="main-grid" id="main-grid">
       <section class="col-left">
         <nav class="act-bar" aria-label="Mission acts">
           <button class="act-btn active" id="tab-act1" data-act="act1" type="button">
@@ -39,14 +39,14 @@
           <button class="act-btn locked" id="tab-act2" data-act="act2" type="button" disabled>
             ACT 2: RESOURCE BASIN
           </button>
-          <button class="act-btn locked" id="tab-act3" data-act="act3" type="button" disabled>
+          <button class="act-btn unlocked" id="tab-act3" data-act="act3" type="button">
             ACT 3: EARTH RETURN
           </button>
         </nav>
 
         <div class="slot-bar">
-          <span>ACTIVE INPUT SLOTS</span>
-          <strong id="slot-counter">2 / 8</strong>
+          <span>ASSIGNED INPUT SLOTS</span>
+          <strong id="slot-counter">0 / 0</strong>
         </div>
 
         <div class="tree-grid" id="tree-grid"></div>
@@ -61,9 +61,9 @@
             </div>
             <div class="readout">
               <span>ROVERS</span>
-              <strong id="m-alive">5/5</strong>
+              <strong id="m-alive">1/1</strong>
             </div>
-            <div class="readout">
+            <div class="readout" id="m-env-wrap">
               <span>WIND</span>
               <strong id="m-wind">0.0 m/s</strong>
             </div>
@@ -72,22 +72,18 @@
               <strong id="m-best">0</strong>
             </div>
             <div class="readout">
-              <span>LANDINGS</span>
-              <strong id="m-landings">0</strong>
+              <span id="m-stat-label">LANDINGS</span>
+              <strong id="m-stat-val">0 / 5</strong>
             </div>
           </div>
 
           <canvas id="arena-canvas" width="920" height="360"></canvas>
-
-          <div class="banner hidden" id="unlock-banner">
-            FIRST SAFE LANDING CONFIRMED — ACT 2 UNLOCKED
-          </div>
         </div>
 
         <div class="net-panel">
           <div class="net-top">
             <span>NEURAL GRAPH // INPUT ROUTING &amp; SYNAPSES</span>
-            <span id="net-arch">2 IN · 2 H1 · 0 H2 · 3 OUT</span>
+            <span id="net-arch">0 IN · 1 H1 · 3 OUT</span>
           </div>
 
           <div class="net-content">
@@ -103,13 +99,30 @@
         <span class="tag" id="stage-code">ACT 2</span>
         <h2 id="stage-title">RESOURCE BASIN</h2>
         <p id="stage-copy">
-          Shared neural capacity and unlocked input slots carry over to this sector.
+          This act starts with a fresh minimal neural network and no carried-over upgrades.
         </p>
         <button class="btn-plain" id="return-act1-btn" type="button">BACK TO ACT 1</button>
       </div>
     </section>
+
+    <!-- MODAL POPUP ON 5TH SAFE LANDING (ACT 1) -->
+    <div class="modal-backdrop hidden" id="unlock-modal" role="dialog" aria-modal="true">
+      <div class="modal-box">
+        <span class="tag">TELEMETRY MILESTONE</span>
+        <h2>LANDING PROTOCOL COMPLETE</h2>
+        <p>
+          congratulations the rover learned how to land properly. Now you can explore the surface
+          and gather resources. You may come back to the landing simulation in any moment to refine
+          your skills.
+        </p>
+        <div class="modal-actions">
+          <button class="btn-plain" id="stay-act1-btn" type="button">STAY HERE</button>
+          <button class="btn-accent" id="go-act2-btn" type="button">GO TO ACT 2</button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script src="style.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
