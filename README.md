@@ -40,6 +40,8 @@ The simulation is divided into three independent mission phases, each introducin
 
 Each phase maintains an independent controller, best-fitness record, and evolutionary progression. This allows different control strategies to emerge according to the requirements of each environment.
 
+![Act 1 - Desert ridge](Act 1 - Desert ridge.png)
+
 ## Neural network architecture
 
 Each rover is controlled by a configurable feed-forward neural network receiving environmental telemetry through up to six input slots.
