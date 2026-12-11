@@ -1,4 +1,6 @@
-# Codepen-mini-project-template
+# Rover Evolution: Neuro-Evolutionary Control for Rover Descent and Basin Exploration
+
+An interactive simulation and neuro-evolution workbench built in vanilla HTML5 Canvas and JavaScript. Each mission act pairs a physics environment with a configurable feed-forward neural controller that evolves across generations via elitist weight retention and stochastic mutation.
 
 playtest results:
 phase 1 Landings 5/5
