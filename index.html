@@ -54,26 +54,25 @@
 
       <section class="col-right">
         <div class="stage-panel">
-          <div class="readouts">
-            <div class="readout">
-              <span>GEN</span>
-              <strong id="m-gen">001</strong>
+          <!-- 4-SLOT TELEMETRY BAR -->
+          <div class="readouts" id="readouts-bar">
+            <div class="readout" id="slot-1">
+              <span class="ro-pair">Gen <strong id="m-gen">001</strong></span>
+              <span class="ro-pair">Rovers <strong id="m-alive">1/1</strong></span>
             </div>
-            <div class="readout">
-              <span>ROVERS</span>
-              <strong id="m-alive">1/1</strong>
+
+            <div class="readout" id="slot-2">
+              <span class="ro-pair" id="m-env-primary">Wind <strong>0.0 m/s</strong></span>
+              <span class="ro-pair hidden" id="m-env-secondary">Current <strong>0.00 m/s</strong></span>
             </div>
-            <div class="readout" id="m-env-wrap">
-              <span>WIND</span>
-              <strong id="m-wind">0.0 m/s</strong>
+
+            <div class="readout" id="slot-3">
+              <span class="ro-pair">Best score <strong id="m-best">0</strong></span>
             </div>
-            <div class="readout">
-              <span>BEST</span>
-              <strong id="m-best">0</strong>
-            </div>
-            <div class="readout">
-              <span id="m-stat-label">LANDINGS</span>
-              <strong id="m-stat-val">0 / 5</strong>
+
+            <div class="readout" id="slot-4">
+              <span class="ro-pair" id="m-goal-primary">Landings <strong>0/5</strong></span>
+              <span class="ro-pair hidden" id="m-goal-secondary">Perfect <strong>0/5</strong></span>
             </div>
           </div>
 
@@ -105,19 +104,15 @@
       </div>
     </section>
 
-    <!-- MODAL POPUP ON 5TH SAFE LANDING (ACT 1) -->
-    <div class="modal-backdrop hidden" id="unlock-modal" role="dialog" aria-modal="true">
+    <!-- REUSABLE MILESTONE MODAL -->
+    <div class="modal-backdrop hidden" id="milestone-modal" role="dialog" aria-modal="true">
       <div class="modal-box">
-        <span class="tag">TELEMETRY MILESTONE</span>
-        <h2>LANDING PROTOCOL COMPLETE</h2>
-        <p>
-          congratulations the rover learned how to land properly. Now you can explore the surface
-          and gather resources. You may come back to the landing simulation in any moment to refine
-          your skills.
-        </p>
+        <span class="tag" id="modal-tag">TELEMETRY MILESTONE</span>
+        <h2 id="modal-title">MILESTONE REACHED</h2>
+        <p id="modal-body"></p>
         <div class="modal-actions">
-          <button class="btn-plain" id="stay-act1-btn" type="button">STAY HERE</button>
-          <button class="btn-accent" id="go-act2-btn" type="button">GO TO ACT 2</button>
+          <button class="btn-plain" id="modal-keep-btn" type="button">KEEP EDITING</button>
+          <button class="btn-accent hidden" id="modal-next-btn" type="button">CONTINUE</button>
         </div>
       </div>
     </div>
