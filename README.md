@@ -1,5 +1,5 @@
 # Rover Evolution: 
-# Neuro-evolutionary control for rover descent and basin exploration
+Neuro-evolutionary control for rover descent and basin exploration
 
 Rover Evolution is an interactive simulation and neuro-evolution workbench built with **vanilla JavaScript** and **HTML5 Canvas**. Each mission act pairs a physics environment with a configurable feed-forward neural controller. Rovers learn through repeated trials: the best controller is retained, and its peers explore mutated variants.
 
